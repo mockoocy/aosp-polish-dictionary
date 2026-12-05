@@ -1,5 +1,13 @@
 [lint]
 select = ["ALL"]
+ignore = [
+    "S101",
+    "D",
+    "CPY001",
+]
+
+[lint.pydocstyle]
+convention = "google"
 
 [lint.per-file-ignores]
 "tests/**" = ["S101"]
