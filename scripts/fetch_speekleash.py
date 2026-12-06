@@ -71,7 +71,7 @@ def main() -> None:
     (tmp / "download.json").write_text(json.dumps(record, indent=2) + "\n")
     shutil.rmtree(dst, ignore_errors=True)
     tmp.rename(dst)
-    print(f"{dst}  sha256={sha256}")  # noqa: T201
+    print(f"{dst}  sha256={sha256}")
 
 
 if __name__ == "__main__":

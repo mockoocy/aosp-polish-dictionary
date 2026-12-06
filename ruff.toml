@@ -4,6 +4,7 @@ ignore = [
     "S101",
     "D",
     "CPY001",
+    "T201",  # No proper logging yet
 ]
 
 [lint.pydocstyle]
