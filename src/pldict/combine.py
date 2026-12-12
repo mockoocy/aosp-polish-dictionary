@@ -99,7 +99,11 @@ def _combine_counts(
 ) -> pl.DataFrame:
     unigram_files = [count_dir / "unigrams.parquet" for count_dir in counts_dirs]
     bigram_files = [count_dir / "bigrams.parquet" for count_dir in counts_dirs]
+
+    print(f"combining unigram counts: {unigram_files}")
     unigrams = _combine_unigrams(unigram_files, min_unigram_count)
+    print(f"combining bigram counts: {bigram_files}")
+
     bigrams = _combine_bigrams(bigram_files, min_bigram_count)
 
     unigrams_scored = unigrams.select(
@@ -111,6 +115,7 @@ def _combine_counts(
             len_vocab=len(unigrams),
         ),
     )
+    print("combining unigrams with bigrams...")
     nexts = (
         bigrams.join(unigrams_scored, on="w1")
         .join(

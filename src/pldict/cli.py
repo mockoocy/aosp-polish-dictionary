@@ -71,6 +71,6 @@ def main() -> int:
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()
-            make_combined(args.counts, output, date=int(date))
+            make_combined(args.counts, output, date=date.timestamp())
             print(f"Wrote {output}")
     return 0
