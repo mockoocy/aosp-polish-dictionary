@@ -78,7 +78,7 @@ def sentences(text: str) -> Iterator[Sentence]:
             yield s
 
 
-def unigrams(sents: list[Sentence]) -> Iterator[tuple[str, bool]]:
+def unigrams(sentence: Sentence) -> Iterator[tuple[str, bool]]:
     """List every token with whether it opens its sentence.
 
     Args:
@@ -88,22 +88,20 @@ def unigrams(sents: list[Sentence]) -> Iterator[tuple[str, bool]]:
         `(form, is_first)` for every non-gap token: the form as written and
         whether it is the first token of its sentence.
     """
-    for s in sents:
-        for i, form in enumerate(s):
-            if form is not None:
-                yield form, i == 0
+    for i, form in enumerate(sentence):
+        if form is not None:
+            yield form, i == 0
 
 
-def bigrams(sents: list[Sentence]) -> Iterator[tuple[str, str]]:
-    """Pair adjacent tokens within a sentence, never across a gap.
+def bigrams(sentence: Sentence) -> Iterator[str]:
+    """Pair adjacent tokens within a sentence.
 
     Args:
         sents: Sentences from `sentences`.
 
     Yields:
-        `(w1, w2)` lowercased, for every pair of adjacent non-gap tokens.
+        bigram 'w1 w2' for every pair of adjacent non-gap tokens.
     """
-    for s in sents:
-        for a, b in itertools.pairwise(s):
-            if a is not None and b is not None:
-                yield a.lower(), b.lower()
+    for a, b in itertools.pairwise(sentence):
+        if a is not None and b is not None:
+            yield f"{a} {b}"
