@@ -20,7 +20,7 @@ UNIGRAM = """word={word},f={freq}""".strip()
 
 BIGRAM = """bigram={word},f={freq}""".strip()
 
-DICT_VERSION = 2
+DICT_VERSION = 3
 
 # Latin and Polish letters, with internal ' or - (e-mail, Kennedy'ego)
 _LETTERS = "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
@@ -100,6 +100,7 @@ def _combine_counts(
     counts_dirs: list[Path],
     *,
     min_unigram_count: int = 5,
+    min_unigram_f: int = 28,
     min_bigram_count: int = 5,
     max_bigrams_per_word: int = 3,
 ) -> pl.DataFrame:
@@ -121,7 +122,7 @@ def _combine_counts(
             n_tokens=int(unigrams["n_w1"].sum()),
             len_vocab=len(unigrams),
         ),
-    )
+    ).filter(pl.col("f_w1") >= min_unigram_f)
     print("combining unigrams with bigrams...")
     nexts = (
         bigrams.join(unigrams_scored, on="w1")
