@@ -151,16 +151,21 @@ def _count_batch(batch: list[bytes]) -> PartialCounts:
     unigram_counts = Counter[str]()
     bigram_counts = Counter[str]()
     initial_counts = Counter[str]()
+    n_docs = 0
     for line in batch:
-        document: str = json.loads(line)["text"]
-        for sentence in tokenizer.sentences(document):
+        document = json.loads(line)
+        # SpeakLeash quality label; LOW is mostly boilerplate (e.g. empty gowork pages)
+        if document.get("meta", {}).get("quality") == "LOW":
+            continue
+        n_docs += 1
+        for sentence in tokenizer.sentences(document["text"]):
             for form, is_initial in tokenizer.unigrams(sentence):
                 unigram_counts[form] += 1
                 if is_initial:
                     initial_counts[form] += 1
             bigram_counts.update(tokenizer.bigrams(sentence))
     return PartialCounts(
-        n_docs=len(batch),
+        n_docs=n_docs,
         unigram_counts=unigram_counts,
         bigram_counts=bigram_counts,
         initial_counts=initial_counts,

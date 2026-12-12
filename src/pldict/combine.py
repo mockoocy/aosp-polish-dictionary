@@ -20,11 +20,12 @@ UNIGRAM = """word={word},f={freq}""".strip()
 
 BIGRAM = """bigram={word},f={freq}""".strip()
 
-DICT_VERSION = 3
+DICT_VERSION = 4
 
 # Latin and Polish letters, with internal ' or - (e-mail, Kennedy'ego)
 _LETTERS = "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
 _WORD = f"^[{_LETTERS}]+(?:['-][{_LETTERS}]+)*$"
+_MAX_WORD_LEN = 40
 
 
 def _zipf_score(probability: pl.Expr, *, k: int = 9) -> pl.Expr:
@@ -80,7 +81,11 @@ def _combine_unigrams(sources: list[Path], min_count: int = 5) -> pl.DataFrame:
         .rename({"form": "w1", "n": "n_w1"})
         .group_by("w1")
         .agg(pl.col("n_w1", "n_initial").sum())
-        .filter(pl.col("n_w1") >= min_count, pl.col("w1").str.contains(_WORD))
+        .filter(
+            pl.col("n_w1") >= min_count,
+            pl.col("w1").str.contains(_WORD),
+            pl.col("w1").str.len_chars() <= _MAX_WORD_LEN,
+        )
         .collect(engine="streaming")
     )
 
