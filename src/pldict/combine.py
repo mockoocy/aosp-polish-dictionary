@@ -20,7 +20,7 @@ UNIGRAM = """word={word},f={freq}""".strip()
 
 BIGRAM = """bigram={word},f={freq}""".strip()
 
-DICT_VERSION = 4
+DICT_VERSION = 5
 
 # Latin and Polish letters, with internal ' or - (e-mail, Kennedy'ego)
 _LETTERS = "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
