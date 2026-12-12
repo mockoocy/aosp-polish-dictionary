@@ -4,6 +4,7 @@ The format of the .combined files used here is based on the write-up
 there: https://codeberg.org/Helium314/aosp-dictionaries#wordlist-information
 """
 
+import json
 from typing import TYPE_CHECKING
 
 import polars as pl
@@ -147,7 +148,12 @@ def make_combined(
     date: int,
     version: int = 1,
 ) -> None:
-    """Write the .combined wordlist built from counts_dirs to output."""
+    """Write the .combined wordlist built from counts_dirs to output.
+
+    Next to it, a .json file of the same name records the datasets used
+    (their meta.json) and row counts.
+    """
+    datasets = [json.loads((d / "meta.json").read_text()) for d in counts_dirs]
     rows = _combine_counts(counts_dirs).select("w1", "f_w1", "w2", "f_bi")
     lines = [HEADER.format(date=date, version=version)]
     prev = None
@@ -159,3 +165,18 @@ def make_combined(
             lines.append("  " + BIGRAM.format(word=w2, freq=f_bi))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    output.with_suffix(".json").write_text(
+        json.dumps(
+            {
+                "date": date,
+                "version": version,
+                "datasets": datasets,
+                "words": rows["w1"].n_unique(),
+                "bigrams": rows["w2"].count(),  # non-null w2 = bigram lines
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
