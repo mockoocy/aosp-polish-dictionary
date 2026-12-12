@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from pldict.combine import make_combined
 from pldict.counts import make_counts
 from pldict.fetch import fetch_speakleash
 
@@ -44,6 +45,10 @@ def main() -> int:
     )
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 
+    comb = sub.add_parser("combine", help="combine counts into a .combined wordlist")
+    comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/plwiki")
+    comb.add_argument("--output-dir", type=Path, default=Path("out"))
+
     args = parser.parse_args()
     match args.command:
         case "fetch_speakleash":
@@ -57,4 +62,9 @@ def main() -> int:
                 per_batch=args.per_batch,
             )
             print(f"Wrote counts into {args.output_dir}")
+        case "combine":
+            output = args.output_dir / "main_pl.combined"
+            date = datetime.now().astimezone()
+            make_combined(args.counts, output, date=int(date))
+            print(f"Wrote {output}")
     return 0
