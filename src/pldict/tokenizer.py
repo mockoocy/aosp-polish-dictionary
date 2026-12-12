@@ -104,4 +104,4 @@ def bigrams(sentence: Sentence) -> Iterator[str]:
     """
     for a, b in itertools.pairwise(sentence):
         if a is not None and b is not None:
-            yield f"{a} {b}"
+            yield f"{a.lower()} {b.lower()}"
