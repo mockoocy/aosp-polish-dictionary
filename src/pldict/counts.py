@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from importlib.metadata import version
 from typing import TYPE_CHECKING
 
+import polars as pl
 from tqdm import tqdm
 
 from pldict import tokenizer
@@ -90,6 +91,16 @@ class Totals:
     n_initial: int  # or n_sentences
     bigrams: int  # rows in bigrams.parquet
 
+    @classmethod
+    def from_counts(cls, counts: PartialCounts) -> Self:
+        return Totals(
+            docs=counts.n_docs,
+            tokens=counts.unigram_counts.total(),
+            unigrams=len(counts.unigram_counts),
+            bigrams=len(counts.bigram_counts),
+            n_initial=len(counts.initial_counts),
+        )
+
 
 def _write_meta(
     src: Path,
@@ -161,7 +172,7 @@ def _count_in_batches(
     *,
     max_workers: int = 6,
     per_batch: int = 10_000,
-) -> Totals:
+) -> PartialCounts:
     """Start multiple counting jobs for document batches.
 
     Args:
@@ -190,13 +201,42 @@ def _count_in_batches(
             n_docs += partial.n_docs
             bar.update(partial.n_docs)
 
-    return Totals(
-        docs=n_docs,
-        n_initial=len(initial_counts),
-        tokens=unigram_counts.total(),
-        unigrams=len(unigram_counts),
-        bigrams=len(bigram_counts),
+    return PartialCounts(
+        unigram_counts=unigram_counts,
+        bigram_counts=bigram_counts,
+        initial_counts=initial_counts,
+        n_docs=n_docs,
     )
+
+
+def _write_counts(
+    counts_dir: Path,
+    unigram_counts: Counter[str],
+    initial_counts: Counter[str],
+    bigram_counts: Counter[str],
+) -> None:
+    """Writes the counts to pair of parquet files.
+
+    The files are unigrams.parquet and bigrams.parquet
+    """
+    pl.DataFrame(
+        {
+            "form": list(unigram_counts.keys()),
+            "n": list(unigram_counts.values()),
+            "is_initial": [initial_counts[word] for word in unigram_counts],
+        },
+    ).write_parquet(counts_dir / "unigrams.parquet")
+
+    (
+        pl.DataFrame(
+            {"bigram": list(bigram_counts.keys()), "n": list(bigram_counts.values())},
+        )
+        .select(
+            pl.col("bigram").str.split_exact(" ", 1).struct.rename_fields(("w1", "w2")),
+            pl.col("n"),
+        )
+        .unnest("bigram")
+    ).write_parquet(counts_dir / "bigrams.parquet")
 
 
 def make_counts(
@@ -223,15 +263,28 @@ def make_counts(
     Raises:
         DataError: An input is missing, empty or malformed.
     """
+    if not output_dir.exists():
+        output_dir.mkdir(parents=True)
     if not force and (metafile := (output_dir / "meta.json")).exists():
         meta = Meta.from_json(metafile.read_text())
         if (meta.tokenizer_version) == (tokenizer.VERSION):
             return meta
 
     data_path = source_dir / "data.jsonl.zst"
-    totals = _count_in_batches(data_path, max_workers=max_workers, per_batch=per_batch)
+    aggregated_counts = _count_in_batches(
+        data_path,
+        max_workers=max_workers,
+        per_batch=per_batch,
+    )
+    _write_counts(
+        output_dir,
+        aggregated_counts.unigram_counts,
+        aggregated_counts.initial_counts,
+        bigram_counts=aggregated_counts.bigram_counts,
+    )
+
     return _write_meta(
         data_path,
         output_dir,
-        totals=totals,
+        totals=Totals.from_counts(aggregated_counts),
     )
