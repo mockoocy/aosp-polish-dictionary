@@ -223,7 +223,7 @@ def _write_counts(
         {
             "form": list(unigram_counts.keys()),
             "n": list(unigram_counts.values()),
-            "is_initial": [initial_counts[word] for word in unigram_counts],
+            "n_initial": [initial_counts[word] for word in unigram_counts],
         },
     ).write_parquet(counts_dir / "unigrams.parquet")
 
