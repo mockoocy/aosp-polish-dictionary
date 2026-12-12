@@ -20,6 +20,12 @@ UNIGRAM = """word={word},f={freq}""".strip()
 
 BIGRAM = """bigram={word},f={freq}""".strip()
 
+DICT_VERSION = 2
+
+# Latin and Polish letters, with internal ' or - (e-mail, Kennedy'ego)
+_LETTERS = "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
+_WORD = f"^[{_LETTERS}]+(?:['-][{_LETTERS}]+)*$"
+
 
 def _zipf_score(probability: pl.Expr, *, k: int = 9) -> pl.Expr:
     """Generalization of score computed in _zipf_scale.
@@ -74,7 +80,7 @@ def _combine_unigrams(sources: list[Path], min_count: int = 5) -> pl.DataFrame:
         .rename({"form": "w1", "n": "n_w1"})
         .group_by("w1")
         .agg(pl.col("n_w1", "n_initial").sum())
-        .filter(pl.col("n_w1") >= min_count)
+        .filter(pl.col("n_w1") >= min_count, pl.col("w1").str.contains(_WORD))
         .collect(engine="streaming")
     )
 
@@ -100,9 +106,10 @@ def _combine_counts(
     unigram_files = [count_dir / "unigrams.parquet" for count_dir in counts_dirs]
     bigram_files = [count_dir / "bigrams.parquet" for count_dir in counts_dirs]
 
-    print(f"combining unigram counts: {unigram_files}")
+    names = "\n".join(f"  {d.name}" for d in counts_dirs)
+    print(f"combining unigram counts:\n{names}")
     unigrams = _combine_unigrams(unigram_files, min_unigram_count)
-    print(f"combining bigram counts: {bigram_files}")
+    print(f"combining bigram counts:\n{names}")
 
     bigrams = _combine_bigrams(bigram_files, min_bigram_count)
 
@@ -151,7 +158,7 @@ def make_combined(
     output: Path,
     *,
     date: int,
-    version: int = 1,
+    version: int = DICT_VERSION,
 ) -> None:
     """Write the .combined wordlist built from counts_dirs to output.
 
