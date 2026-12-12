@@ -33,8 +33,13 @@ def main() -> int:
     fetch.add_argument("dataset", help="e.g. plwiki; writes DATA/DATASET/")
     fetch.add_argument("--data", type=Path, default=Path("data"))
 
-    mc = sub.add_parser("make_counts", help="tokenize and count one dataset")
-    mc.add_argument("dataset", type=Path, help="path containing the dataset archive.")
+    mc = sub.add_parser("make_counts", help="tokenize and count datasets, one by one")
+    mc.add_argument(
+        "datasets",
+        type=Path,
+        nargs="+",
+        help="e.g. data/plwiki; writes OUTPUT_DIR/plwiki/",
+    )
     mc.add_argument("--output-dir", type=Path, default=Path("counts"))
     mc.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
     mc.add_argument(
@@ -54,14 +59,15 @@ def main() -> int:
         case "fetch_speakleash":
             _fetch_speakleash(args.data, args.dataset)
         case "make_counts":
-            make_counts(
-                args.dataset,
-                args.output_dir,
-                max_workers=args.workers,
-                force=args.force,
-                per_batch=args.per_batch,
-            )
-            print(f"Wrote counts into {args.output_dir}")
+            for dataset in args.datasets:
+                make_counts(
+                    dataset,
+                    args.output_dir / dataset.name,
+                    max_workers=args.workers,
+                    force=args.force,
+                    per_batch=args.per_batch,
+                )
+                print(f"Wrote counts into {args.output_dir / dataset.name}")
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()
