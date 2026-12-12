@@ -1,112 +1,30 @@
-"""Pure core of counting: counting texts, the meta.json record."""
+"""Models, functions related to counting :)"""
 
+import itertools
 import json
+import sys
 from collections import Counter
-from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Self
+from compression import zstd
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from importlib.metadata import version
+from typing import TYPE_CHECKING
+
+from tqdm import tqdm
 
 from pldict import tokenizer
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Generator
+    from pathlib import Path
 
-# DuckDB column types of unigrams.parquet / bigrams.parquet
-UNIGRAMS = {"form": "VARCHAR", "n": "BIGINT", "n_initial": "BIGINT"}
-BIGRAMS = {"w1": "VARCHAR", "w2": "VARCHAR", "n": "BIGINT"}
+
+from dataclasses import asdict
+from typing import TYPE_CHECKING, Self
 
 
 class DataError(Exception):
     """Input data is missing or malformed."""
-
-
-@dataclass(frozen=True, slots=True)
-class CountSettings:
-    """Everything that changes the counts."""
-
-    min_count: int = 2  # after the full sum, drop entries counted fewer times
-
-
-def doc_text(line: bytes, where: str) -> str:
-    """Return the text of one JSONL document.
-
-    Args:
-        line: One line of a .jsonl file.
-        where: Location for the error message, e.g. "00003.jsonl.zst:12".
-
-    Returns:
-        The document's "text" field.
-
-    Raises:
-        DataError: The line is not a JSON object with a string "text", e.g. because
-            a document was cut in half.
-    """
-    try:
-        text = json.loads(line)["text"]
-    except (ValueError, KeyError, TypeError) as e:
-        msg = f"{where}: not a JSON object with a 'text' field"
-        raise DataError(msg) from e
-    if not isinstance(text, str):
-        msg = f"{where}: 'text' is not a string"
-        raise DataError(msg)
-    return text
-
-
-@dataclass(frozen=True, slots=True)
-class Counts:
-    """Word and bigram counts of some texts."""
-
-    unigrams: Counter[str]  # form as written -> occurrences
-    n_initial: Counter[str]  # form -> occurrences as first token of a sentence
-    bigrams: Counter[tuple[str, str]]  # (w1, w2) lowercased -> occurrences
-    docs: int  # texts counted
-
-
-def count_texts(texts: Iterable[str]) -> Counts:
-    """Tokenize and count texts.
-
-    Args:
-        texts: Raw document texts.
-
-    Returns:
-        Unigram, sentence-initial and bigram counts of all texts together.
-    """
-    unigrams: Counter[str] = Counter()
-    n_initial: Counter[str] = Counter()
-    bigrams: Counter[tuple[str, str]] = Counter()
-    docs = 0
-    for docs, text in enumerate(texts, 1):  # noqa: B007 - docs is used after the loop
-        sents = list(tokenizer.sentences(text))
-        uni = list(tokenizer.unigrams(sents))
-        unigrams.update(form for form, _ in uni)
-        n_initial.update(form for form, first in uni if first)
-        bigrams.update(tokenizer.bigrams(sents))
-    return Counts(unigrams, n_initial, bigrams, docs)
-
-
-def unigram_rows(c: Counts) -> Iterator[str]:
-    """Return TSV lines matching UNIGRAMS.
-
-    Tokens never contain tabs or newlines.
-
-    Args:
-        c: Counts.
-
-    Returns:
-        One `form<TAB>n<TAB>n_initial` line per form.
-    """
-    return (f"{form}\t{n}\t{c.n_initial[form]}\n" for form, n in c.unigrams.items())
-
-
-def bigram_rows(c: Counts) -> Iterator[str]:
-    """Return TSV lines matching BIGRAMS.
-
-    Args:
-        c: Counts.
-
-    Returns:
-        One `w1<TAB>w2<TAB>n` line per bigram.
-    """
-    return (f"{a}\t{b}\t{n}\n" for (a, b), n in c.bigrams.items())
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,16 +35,14 @@ class Meta:
     source: str
     download: dict[str, str]  # download.json of the fetch script
     tokenizer_version: int
-    settings: CountSettings
     docs: int
-    tokens: int  # before pruning
-    unigrams: int  # rows in unigrams.parquet
-    bigrams: int  # rows in bigrams.parquet
+    tokens: int
+    unigrams: int
+    bigrams: int
     tools: dict[str, str]
-    created: str
 
     def to_json(self) -> str:
-        """Serialize, deterministically for equal values.
+        """Serialize.
 
         Returns:
             meta.json contents.
@@ -135,7 +51,7 @@ class Meta:
 
     @classmethod
     def from_json(cls, text: str) -> Self:
-        """Parse meta.json; missing or unknown keys are an error.
+        """Parse meta.json.
 
         Args:
             text: meta.json contents.
@@ -149,11 +65,173 @@ class Meta:
         meta_contents = json.loads(text)
         try:
             return cls(
-                **{
-                    **meta_contents,
-                    "settings": CountSettings(**meta_contents["settings"]),
-                },
+                **meta_contents,
             )
         except (ValueError, KeyError, TypeError) as e:
             msg = f"bad meta.json: {e}"
             raise DataError(msg) from e
+
+
+@dataclass(frozen=True, slots=True)
+class PartialCounts:
+    unigram_counts: Counter
+    bigram_counts: Counter
+    initial_counts: Counter
+    n_docs: int
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+    """What counting produced."""
+
+    docs: int
+    tokens: int
+    unigrams: int  # rows in unigrams.parquet
+    n_initial: int  # or n_sentences
+    bigrams: int  # rows in bigrams.parquet
+
+
+def _write_meta(
+    src: Path,
+    out: Path,
+    *,
+    totals: Totals,
+) -> Meta:
+    """Writes out a metadata file for the counts.
+
+    The goal is to provide some kind of provenance for the computed counts.
+    Includes overall information about count of included uni/bi-grams,
+    parsed documents, input dataset, etc.
+
+
+    Args:
+        src: path to the file containing the dataset.
+        out: path to the file containing the counts for the dataset.
+        totals: data regarding counts of docs, ngrams, tokens.
+
+    Returns:
+        The metadata as a dataclass.
+    """
+    meta = Meta(
+        dataset=out.name,
+        source=str(src),
+        download=json.loads((src.parent / "download.json").read_text()),
+        tokenizer_version=tokenizer.VERSION,
+        docs=totals.docs,
+        tokens=totals.tokens,
+        unigrams=totals.unigrams,
+        bigrams=totals.bigrams,
+        tools={
+            "python": sys.version.split()[0],
+            "pldict": version("pldict"),
+        },
+    )
+    (out / "meta.json").write_text(meta.to_json())
+    return meta
+
+
+def _stream_zstd(archive: Path, *, per_batch: int = 10_000) -> Generator[list[bytes]]:
+    with zstd.open(archive) as stream:
+        while batch := list(itertools.islice(stream, per_batch)):
+            yield batch
+
+
+def _count_batch(batch: list[bytes]) -> PartialCounts:
+    unigram_counts = Counter[str]()
+    bigram_counts = Counter[str]()
+    initial_counts = Counter[str]()
+    for line in batch:
+        document: str = json.loads(line)["text"]
+        for sentence in tokenizer.sentences(document):
+            for form, is_initial in tokenizer.unigrams(sentence):
+                unigram_counts[form] += 1
+                if is_initial:
+                    initial_counts[form] += 1
+            bigram_counts.update(tokenizer.bigrams(sentence))
+    return PartialCounts(
+        n_docs=len(batch),
+        unigram_counts=unigram_counts,
+        bigram_counts=bigram_counts,
+        initial_counts=initial_counts,
+    )
+
+
+def _count_in_batches(
+    archive: Path,
+    *,
+    max_workers: int = 6,
+    per_batch: int = 10_000,
+) -> Totals:
+    """Start multiple counting jobs for document batches.
+
+    Args:
+        archive: Path to the data (zstd compressed jsonl).
+        max_workers: Max workers for the parallel jobs.
+        per_batch: documents per batch.
+    """
+    with (
+        ProcessPoolExecutor(max_workers=max_workers) as pool,
+        tqdm(unit="doc", desc=archive.parent.name) as bar,
+    ):
+        partials = pool.map(
+            _count_batch,
+            _stream_zstd(archive, per_batch=per_batch),
+            buffersize=2 * max_workers,
+        )
+        unigram_counts = Counter[str]()
+        bigram_counts = Counter[str]()
+        initial_counts = Counter[str]()
+        n_docs = 0
+
+        for partial in partials:
+            unigram_counts.update(partial.unigram_counts)
+            bigram_counts.update(partial.bigram_counts)
+            initial_counts.update(partial.initial_counts)
+            n_docs += partial.n_docs
+            bar.update(partial.n_docs)
+
+    return Totals(
+        docs=n_docs,
+        n_initial=len(initial_counts),
+        tokens=unigram_counts.total(),
+        unigrams=len(unigram_counts),
+        bigrams=len(bigram_counts),
+    )
+
+
+def make_counts(
+    source_dir: Path,
+    output_dir: Path,
+    *,
+    max_workers: int = 6,
+    per_batch: int = 10_000,
+    force: bool = False,
+) -> Meta:
+    """Count one dataset into out/{unigrams.parquet, bigrams.parquet, meta.json}.
+
+    Args:
+        source_dir: The dataset's .jsonl.zst.
+        output_dir: Counts directory of this dataset.
+        max_workers: max parallel workers.
+        per_batch: documents per one worker job.
+        min_counts: cutoff of least frequent words.
+        force: Recount even if up-to-date counts exist.
+
+    Returns:
+        Metadata records for counts.
+
+    Raises:
+        DataError: An input is missing, empty or malformed.
+    """
+    if not force and (metafile := (output_dir / "meta.json")).exists():
+        meta = Meta.from_json(metafile.read_text())
+        if (meta.tokenizer_version) == (tokenizer.VERSION):
+            return meta
+
+    data_path = source_dir / "data.jsonl.zst"
+    totals = _count_in_batches(data_path, max_workers=max_workers, per_batch=per_batch)
+    return _write_meta(
+        data_path,
+        output_dir,
+        totals=totals,
+    )

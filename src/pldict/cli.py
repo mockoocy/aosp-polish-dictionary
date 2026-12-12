@@ -2,55 +2,21 @@
 
 import argparse
 import os
-from concurrent.futures import ProcessPoolExecutor
-from datetime import UTC, datetime
-from functools import partial
+from datetime import datetime
 from pathlib import Path
 
-import duckdb
-from tqdm import tqdm
-
-from pldict.counts import CountSettings
+from pldict.counts import make_counts
 from pldict.fetch import fetch_speakleash
-from pldict.ops import Runtime, make_counts
 
 
-def _dataset_dir(p: argparse.ArgumentParser, root: Path, dataset: str) -> Path:
-    """Return root/dataset. It gets replaced, so it must sit directly in root."""
-    path = root / dataset
-    if path.resolve().parent != root.resolve():
-        p.error(f"bad dataset name: {dataset!r}")
-    return path
-
-
-def _fetch_speakleash(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+def _fetch_speakleash(
+    data_dir: Path,
+    dataset_name: str,
+) -> None:
     """Download one SpeakLeash dataset into DATA/DATASET/."""
-    dst = _dataset_dir(p, args.data, args.dataset)
-    sha256 = fetch_speakleash(args.dataset, dst, datetime.now(UTC))
-    print(f"{dst}: sha256={sha256}")
-
-
-def _make_counts(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Count DATA/DATASET/data.jsonl.zst into counts/DATASET/."""
-    out = _dataset_dir(p, Path("counts"), args.dataset)
-    if args.workers < 1:
-        p.error("--workers must be at least 1")
-    with ProcessPoolExecutor(args.workers) as pool:
-        rt = Runtime(
-            pmap=pool.map,
-            connect=lambda spill: duckdb.connect(
-                config={"temp_directory": str(spill)},
-            ),
-            now=lambda: datetime.now(UTC),
-            progress=partial(tqdm, unit="part"),
-            workers=args.workers,
-        )
-        src = args.data / args.dataset / "data.jsonl.zst"
-        meta = make_counts(src, out, CountSettings(), rt, force=args.force)
-    print(
-        f"{out}: {meta.docs:,} docs, {meta.tokens:,} tokens, "
-        f"{meta.unigrams:,} unigrams, {meta.bigrams:,} bigrams",
-    )
+    dst = data_dir / dataset_name
+    sha256 = fetch_speakleash(dataset_name, dst, datetime.now().astimezone())
+    print(f"fetched {dataset_name} into {dst}\n {sha256=}")
 
 
 def main() -> int:
@@ -59,23 +25,33 @@ def main() -> int:
     Returns:
         Exit code.
     """
-    p = argparse.ArgumentParser(prog="pldict")
-    sub = p.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(prog="pldict")
+    sub = parser.add_subparsers(dest="command", required=True)
 
     fetch = sub.add_parser("fetch_speakleash", help="download one SpeakLeash dataset")
     fetch.add_argument("dataset", help="e.g. plwiki; writes DATA/DATASET/")
     fetch.add_argument("--data", type=Path, default=Path("data"))
 
     mc = sub.add_parser("make_counts", help="tokenize and count one dataset")
-    mc.add_argument("dataset", help="reads DATA/DATASET/data.jsonl.zst")
-    mc.add_argument("--data", type=Path, default=Path("data"))
+    mc.add_argument("dataset", type=Path, help="path containing the dataset archive.")
+    mc.add_argument("--output_dir", type=Path, default=Path("counts"))
     mc.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
+    mc.add_argument(
+        "--per-batch", type=int, default=10_000, help="documents per worker job"
+    )
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 
-    args = p.parse_args()
+    args = parser.parse_args()
     match args.command:
         case "fetch_speakleash":
-            _fetch_speakleash(p, args)
+            _fetch_speakleash(args.data, args.dataset)
         case "make_counts":
-            _make_counts(p, args)
+            make_counts(
+                args.dataset,
+                args.output_dir,
+                max_workers=args.workers,
+                force=args.force,
+                per_batch=args.per_batch,
+            )
+            print(f"Wrote counts into {args.output_dir}")
     return 0
