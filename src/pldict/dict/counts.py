@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 from tqdm import tqdm
 
+from pldict import versions
 from pldict.dict import tokenizer
 
 if TYPE_CHECKING:
@@ -127,7 +128,7 @@ def _write_meta(
         dataset=out.name,
         source=str(src),
         download=json.loads((src.parent / "download.json").read_text()),
-        tokenizer_version=tokenizer.VERSION,
+        tokenizer_version=versions.COUNTS,
         docs=totals.docs,
         tokens=totals.tokens,
         unigrams=totals.unigrams,
@@ -272,7 +273,7 @@ def make_counts(
         output_dir.mkdir(parents=True)
     if not force and (metafile := (output_dir / "meta.json")).exists():
         meta = Meta.from_json(metafile.read_text())
-        if (meta.tokenizer_version) == (tokenizer.VERSION):
+        if meta.tokenizer_version == versions.COUNTS:
             return meta
 
     data_path = source_dir / "data.jsonl.zst"

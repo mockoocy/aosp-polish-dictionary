@@ -10,8 +10,6 @@ import regex
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-VERSION = 2
-
 _FOLD = str.maketrans(
     {
         # hyphen look-alikes (dashes are left alone)

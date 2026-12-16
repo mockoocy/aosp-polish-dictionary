@@ -5,7 +5,9 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from pldict.dict.combine import DICT_VERSION, make_combined
+from pldict import versions
+from pldict.corpus import make_corpus
+from pldict.dict.combine import make_combined
 from pldict.dict.counts import make_counts
 from pldict.fetch import fetch_speakleash
 
@@ -33,6 +35,17 @@ def main() -> int:
     fetch.add_argument("dataset", help="e.g. plwiki; writes DATA/DATASET/")
     fetch.add_argument("--data", type=Path, default=Path("data"))
 
+    corpus = sub.add_parser("make_corpus", help="filter and clean datasets to parquet")
+    corpus.add_argument(
+        "datasets",
+        type=Path,
+        nargs="+",
+        help="e.g. data/plwiki. Will write to OUTPUT_DIR/plwiki/",
+    )
+    corpus.add_argument("--output-dir", type=Path, default=Path("corpus"))
+    corpus.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
+    corpus.add_argument("--force", action="store_true", help="rebuild if up to date")
+
     mc = sub.add_parser("make_counts", help="tokenize and count datasets, one by one")
     mc.add_argument(
         "datasets",
@@ -52,22 +65,36 @@ def main() -> int:
 
     comb = sub.add_parser("combine", help="combine counts into a .combined wordlist")
     comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/plwiki")
-    comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{DICT_VERSION}"))
+    comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{versions.DICT}"))
 
     args = parser.parse_args()
     match args.command:
         case "fetch_speakleash":
             _fetch_speakleash(args.data, args.dataset)
+        case "make_corpus":
+            for dataset in args.datasets:
+                out = args.output_dir / dataset.name
+                meta = make_corpus(
+                    dataset,
+                    out,
+                    max_workers=args.workers,
+                    force=args.force,
+                )
+                print(
+                    f"{out}: corpus v{meta.corpus_version}, "
+                    f"kept {meta.docs} of {meta.docs_read} documents",
+                )
         case "make_counts":
             for dataset in args.datasets:
-                make_counts(
+                out = args.output_dir / dataset.name
+                meta = make_counts(
                     dataset,
-                    args.output_dir / dataset.name,
+                    out,
                     max_workers=args.workers,
                     force=args.force,
                     per_batch=args.per_batch,
                 )
-                print(f"Wrote counts into {args.output_dir / dataset.name}")
+                print(f"{out}: counts v{meta.tokenizer_version}")
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()

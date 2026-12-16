@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from pldict import versions
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -19,8 +21,6 @@ dictionary=main:pl_pl,locale=pl_PL,description=Polish,date={date},version={versi
 UNIGRAM = """word={word},f={freq}""".strip()
 
 BIGRAM = """bigram={word},f={freq}""".strip()
-
-DICT_VERSION = 5
 
 # Latin and Polish letters, with internal ' or - (e-mail, Kennedy'ego)
 _LETTERS = "a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
@@ -112,10 +112,9 @@ def _combine_counts(
     unigram_files = [count_dir / "unigrams.parquet" for count_dir in counts_dirs]
     bigram_files = [count_dir / "bigrams.parquet" for count_dir in counts_dirs]
 
-    names = "\n".join(f"  {d.name}" for d in counts_dirs)
-    print(f"combining unigram counts:\n{names}")
+    print("combining unigram counts...")
     unigrams = _combine_unigrams(unigram_files, min_unigram_count)
-    print(f"combining bigram counts:\n{names}")
+    print("combining bigram counts...")
 
     bigrams = _combine_bigrams(bigram_files, min_bigram_count)
 
@@ -164,7 +163,7 @@ def make_combined(
     output: Path,
     *,
     date: int,
-    version: int = DICT_VERSION,
+    version: int = versions.DICT,
 ) -> None:
     """Write the .combined wordlist built from counts_dirs to output.
 
@@ -172,6 +171,9 @@ def make_combined(
     (their meta.json) and row counts.
     """
     datasets = [json.loads((d / "meta.json").read_text()) for d in counts_dirs]
+    print(f"building dict v{version} from:")
+    for d in datasets:
+        print(f"  {d['dataset']} (counts v{d['tokenizer_version']})")
     rows = _combine_counts(counts_dirs).select("w1", "f_w1", "w2", "f_bi")
     lines = [HEADER.format(date=date, version=version)]
     prev = None
