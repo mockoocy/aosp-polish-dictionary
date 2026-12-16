@@ -1,0 +1,314 @@
+{
+  "date": 1797108888,
+  "version": 5,
+  "datasets": [
+    {
+      "dataset": "forum_audio_com_pl",
+      "source": "data/forum_audio_com_pl/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_audio_com_pl.jsonl.zst",
+        "sha256": "a956c9ee44629d3f13600ebed0935d6cabb955176bf289f2bc192db5ad7db034",
+        "fetched_at": "2026-12-12T21:15:27+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 15439,
+      "tokens": 14339509,
+      "unigrams": 317961,
+      "bigrams": 3167721,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_elektroda_pl_corpus",
+      "source": "data/forum_elektroda_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_elektroda_pl_corpus.jsonl.zst",
+        "sha256": "048229b951158c02f3972a84c3d67c7f2fb2e237ec7fa96f7fbb59ee33738f85",
+        "fetched_at": "2026-12-06T08:27:09+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 975190,
+      "tokens": 426804054,
+      "unigrams": 3459917,
+      "bigrams": 51776895,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_forum_poradnikogrodniczy_pl_corpus",
+      "source": "data/forum_forum_poradnikogrodniczy_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_forum_poradnikogrodniczy_pl_corpus.jsonl.zst",
+        "sha256": "512b7862d365bf24cd88f9b1360e5ec0c61fad0153f08def97939145b26b69ef",
+        "fetched_at": "2026-12-12T21:11:31+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 4856,
+      "tokens": 3969822,
+      "unigrams": 188405,
+      "bigrams": 1409422,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_forum_sudety_it_corpus",
+      "source": "data/forum_forum_sudety_it_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_forum_sudety_it_corpus.jsonl.zst",
+        "sha256": "09b1a843a10fffeb1baa9b21c3e744c2ad8d2391571686cf53cbb37a512e8547",
+        "fetched_at": "2026-12-12T21:14:38+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 4047,
+      "tokens": 5317300,
+      "unigrams": 308856,
+      "bigrams": 2065868,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_forumwodne_pl_corpus",
+      "source": "data/forum_forumwodne_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_forumwodne_pl_corpus.jsonl.zst",
+        "sha256": "408fa432b91cd89a95cce6b759798c3584783bc8e709f21ddcf0efa162145748",
+        "fetched_at": "2026-12-12T21:14:04+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 1586,
+      "tokens": 1424721,
+      "unigrams": 132774,
+      "bigrams": 671837,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_gram_pl_corpus",
+      "source": "data/forum_gram_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_gram_pl_corpus.jsonl.zst",
+        "sha256": "e7872eb7667ef0e32adf5b561beb8aa93c279d5923a8820e1d93abe50670c64a",
+        "fetched_at": "2026-12-05T22:53:35+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 60154,
+      "tokens": 58981118,
+      "unigrams": 990145,
+      "bigrams": 11012939,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_kredytforum_pl_corpus",
+      "source": "data/forum_kredytforum_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_kredytforum_pl_corpus.jsonl.zst",
+        "sha256": "0c9d95a8f87935368b3af9a9619b3564f9b40816357a505bd191bfe89090363e",
+        "fetched_at": "2026-12-12T21:13:52+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 54360,
+      "tokens": 15927518,
+      "unigrams": 178799,
+      "bigrams": 1694383,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_mpcforum_pl_corpus",
+      "source": "data/forum_mpcforum_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_mpcforum_pl_corpus.jsonl.zst",
+        "sha256": "48f3af55e838c5171c0e91dfe48873c66f587437d53d416e2ada16c79bf54435",
+        "fetched_at": "2026-12-05T22:52:31+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 390775,
+      "tokens": 132233691,
+      "unigrams": 1714127,
+      "bigrams": 19150141,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_nerwica_com_corpus",
+      "source": "data/forum_nerwica_com_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_nerwica_com_corpus.jsonl.zst",
+        "sha256": "dcf7467122664d4344150cbc5135366dbfa7fe32aeba5e4e693eaf5a29602ebf",
+        "fetched_at": "2026-12-05T22:51:38+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 61914,
+      "tokens": 73193326,
+      "unigrams": 703443,
+      "bigrams": 7518134,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_rowerowe_org_corpus",
+      "source": "data/forum_rowerowe_org_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_rowerowe_org_corpus.jsonl.zst",
+        "sha256": "f83613a4753617cfc5674a93e8929f2684b226cc3a89a768964a7491d4e3b8b8",
+        "fetched_at": "2026-12-12T21:14:58+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 106183,
+      "tokens": 71909097,
+      "unigrams": 982704,
+      "bigrams": 13020679,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "forum_trojmiasto_pl_corpus",
+      "source": "data/forum_trojmiasto_pl_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/forum_trojmiasto_pl_corpus.jsonl.zst",
+        "sha256": "c5024373881f668d70c1568a304cee3f06bd969203e85635080246db7499a7f3",
+        "fetched_at": "2026-12-05T22:52:01+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 159588,
+      "tokens": 64267258,
+      "unigrams": 741381,
+      "bigrams": 7158272,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "gowork",
+      "source": "data/gowork/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/gowork.jsonl.zst",
+        "sha256": "cb13fe2f3a1d79411a3d4fb2bf2cac86effe3922c4f0c17480e769325fcac138",
+        "fetched_at": "2026-12-05T22:51:02+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 37774,
+      "tokens": 28533634,
+      "unigrams": 544721,
+      "bigrams": 5370891,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "open_subtitles_corpus",
+      "source": "data/open_subtitles_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/open_subtitles_corpus.jsonl.zst",
+        "sha256": "022ddb9abe5fcc427eef7d55d48b571f54aaf2edcd181064b459adc2906f1c89",
+        "fetched_at": "2026-12-05T22:43:10+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 45476,
+      "tokens": 161503830,
+      "unigrams": 1564624,
+      "bigrams": 20924754,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "plwiki",
+      "source": "data/plwiki/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/plwiki.jsonl.zst",
+        "sha256": "3107d8df0004ddfa48c45be7a7edc8690d3f4bbb8698aa72e18d650f8adee26f",
+        "fetched_at": "2026-12-05T22:40:02+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 640555,
+      "tokens": 193163995,
+      "unigrams": 2897904,
+      "bigrams": 39937858,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "shopping_1_general_corpus",
+      "source": "data/shopping_1_general_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/shopping_1_general_corpus.jsonl.zst",
+        "sha256": "9d37bfa8e496aa721a08782fa6f731499a13ca0de358f9ba84d12902f925705b",
+        "fetched_at": "2026-12-12T20:11:05+01:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 1924888,
+      "tokens": 1492537279,
+      "unigrams": 1055943,
+      "bigrams": 11858653,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "web_artykuły_inne_146",
+      "source": "data/web_artykuły_inne_146/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/web_artykuły_inne_146.jsonl.zst",
+        "sha256": "317724d3c09761aa612781ad4e64d519d146a437b4bb09e04602d36fca108381",
+        "fetched_at": "2026-12-05T22:51:18+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 142439,
+      "tokens": 76297146,
+      "unigrams": 1716947,
+      "bigrams": 21443948,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    },
+    {
+      "dataset": "wolne_lektury_corpus",
+      "source": "data/wolne_lektury_corpus/data.jsonl.zst",
+      "download": {
+        "url": "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/wolne_lektury_corpus.jsonl.zst",
+        "sha256": "d584dd431dae26384b248dfbb1aba3854201e729a1f655b70569e0f63749c05f",
+        "fetched_at": "2026-12-05T22:50:43+00:00"
+      },
+      "tokenizer_version": 2,
+      "docs": 2833,
+      "tokens": 11288325,
+      "unigrams": 518328,
+      "bigrams": 4856909,
+      "tools": {
+        "python": "3.14.3",
+        "pldict": "0.1.0"
+      }
+    }
+  ],
+  "words": 798123,
+  "bigrams": 1007471
+}
