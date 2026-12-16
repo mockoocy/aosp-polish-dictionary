@@ -34,8 +34,8 @@ def test_sentences(text: str, expected: str) -> None:
 
 
 def test_unigrams_keep_case_and_sentence_start() -> None:
-    s = list(sentences("Ala ma Kota. ale"))
-    assert list(unigrams(s)) == [
+    sents = sentences("Ala ma Kota. ale")
+    assert [u for s in sents for u in unigrams(s)] == [
         ("Ala", True),
         ("ma", False),
         ("Kota", False),
@@ -44,5 +44,5 @@ def test_unigrams_keep_case_and_sentence_start() -> None:
 
 
 def test_bigrams_skip_gaps_and_sentence_ends() -> None:
-    s = list(sentences("Ala Ma kota. Kot patrz https://x.pl tam"))
-    assert list(bigrams(s)) == [("ala", "ma"), ("ma", "kota"), ("kot", "patrz")]
+    sents = sentences("Ala Ma kota. Kot patrz https://x.pl tam")
+    assert [b for s in sents for b in bigrams(s)] == ["ala ma", "ma kota", "kot patrz"]
