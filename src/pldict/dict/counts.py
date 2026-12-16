@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 from tqdm import tqdm
 
-from pldict import tokenizer
+from pldict.dict import tokenizer
 
 if TYPE_CHECKING:
     from collections.abc import Generator

@@ -1,6 +1,6 @@
 import pytest
 
-from pldict.tokenizer import bigrams, sentences, unigrams
+from pldict.dict.tokenizer import bigrams, sentences, unigrams
 
 GAP = None  # gap
 

@@ -5,8 +5,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from pldict.combine import DICT_VERSION, make_combined
-from pldict.counts import make_counts
+from pldict.dict.combine import DICT_VERSION, make_combined
+from pldict.dict.counts import make_counts
 from pldict.fetch import fetch_speakleash
 
 
