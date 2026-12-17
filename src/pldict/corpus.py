@@ -88,6 +88,7 @@ def make_corpus(
         if built_from == (download["sha256"], versions.CORPUS, QUALITY):
             return CorpusMeta(**old)
 
+    output_dir = output_dir.resolve()  # a symlink: replace its target, keep it
     tmp = output_dir.with_name(output_dir.name + ".part")
     cleaned, deduped = tmp / "cleaned", tmp / "deduped"
     shutil.rmtree(tmp, ignore_errors=True)

@@ -46,6 +46,7 @@ def fetch_speakleash(dataset: str, dst: Path, now: datetime) -> str:
     Returns:
         sha256 of data.jsonl.zst.
     """
+    dst = dst.resolve()  # a symlink: replace its target, keep it
     tmp = dst.with_name(dst.name + ".part")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
