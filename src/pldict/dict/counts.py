@@ -1,28 +1,27 @@
 """Models, functions related to counting :)"""
 
-import itertools
 import json
 import sys
 from collections import Counter
-from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from importlib.metadata import version
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import polars as pl
 from tqdm import tqdm
 
 from pldict import versions
+from pldict.corpus import CorpusMeta
 from pldict.dict import tokenizer
+from pldict.split import SPLITS
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Iterable
     from pathlib import Path
 
-
-from dataclasses import asdict
-from typing import TYPE_CHECKING, Self
+_UNIGRAMS = {"form": pl.String, "n": pl.Int64, "n_initial": pl.Int64}
+_BIGRAMS = {"bigram": pl.String, "n": pl.Int64}
 
 
 class DataError(Exception):
@@ -31,12 +30,13 @@ class DataError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Meta:
-    """meta.json of one counts directory."""
+    """meta.json of one counts directory: one source in one split."""
 
     dataset: str
-    source: str
-    download: dict[str, str]  # download.json of the fetch script
-    tokenizer_version: int
+    split: str
+    splits: dict[str, float]  # split_version, train, test, seed of splits/meta.json
+    corpus: CorpusMeta  # meta.json of the dataset's corpus
+    tokenizer_version: int  # versions.COUNTS
     docs: int
     tokens: int
     unigrams: int
@@ -64,11 +64,9 @@ class Meta:
         Raises:
             DataError: Not a valid meta.json.
         """
-        meta_contents = json.loads(text)
+        record = json.loads(text)
         try:
-            return cls(
-                **meta_contents,
-            )
+            return cls(**{**record, "corpus": CorpusMeta(**record["corpus"])})
         except (ValueError, KeyError, TypeError) as e:
             msg = f"bad meta.json: {e}"
             raise DataError(msg) from e
@@ -82,91 +80,19 @@ class PartialCounts:
     n_docs: int
 
 
-@dataclass(frozen=True, slots=True)
-class Totals:
-    """What counting produced."""
-
-    docs: int
-    tokens: int
-    unigrams: int  # rows in unigrams.parquet
-    n_initial: int  # or n_sentences
-    bigrams: int  # rows in bigrams.parquet
-
-    @classmethod
-    def from_counts(cls, counts: PartialCounts) -> Self:
-        return Totals(
-            docs=counts.n_docs,
-            tokens=counts.unigram_counts.total(),
-            unigrams=len(counts.unigram_counts),
-            bigrams=len(counts.bigram_counts),
-            n_initial=len(counts.initial_counts),
-        )
-
-
-def _write_meta(
-    src: Path,
-    out: Path,
-    *,
-    totals: Totals,
-) -> Meta:
-    """Writes out a metadata file for the counts.
-
-    The goal is to provide some kind of provenance for the computed counts.
-    Includes overall information about count of included uni/bi-grams,
-    parsed documents, input dataset, etc.
-
-
-    Args:
-        src: path to the file containing the dataset.
-        out: path to the file containing the counts for the dataset.
-        totals: data regarding counts of docs, ngrams, tokens.
-
-    Returns:
-        The metadata as a dataclass.
-    """
-    meta = Meta(
-        dataset=out.name,
-        source=str(src),
-        download=json.loads((src.parent / "download.json").read_text()),
-        tokenizer_version=versions.COUNTS,
-        docs=totals.docs,
-        tokens=totals.tokens,
-        unigrams=totals.unigrams,
-        bigrams=totals.bigrams,
-        tools={
-            "python": sys.version.split()[0],
-            "pldict": version("pldict"),
-        },
-    )
-    (out / "meta.json").write_text(meta.to_json())
-    return meta
-
-
-def _stream_zstd(archive: Path, *, per_batch: int = 10_000) -> Generator[list[bytes]]:
-    with zstd.open(archive) as stream:
-        while batch := list(itertools.islice(stream, per_batch)):
-            yield batch
-
-
-def _count_batch(batch: list[bytes]) -> PartialCounts:
+def _count_batch(texts: list[str]) -> PartialCounts:
     unigram_counts = Counter[str]()
     bigram_counts = Counter[str]()
     initial_counts = Counter[str]()
-    n_docs = 0
-    for line in batch:
-        document = json.loads(line)
-        # SpeakLeash quality label; LOW is mostly boilerplate (e.g. empty gowork pages)
-        if document.get("meta", {}).get("quality") == "LOW":
-            continue
-        n_docs += 1
-        for sentence in tokenizer.sentences(document["text"]):
+    for text in texts:
+        for sentence in tokenizer.sentences(text):
             for form, is_initial in tokenizer.unigrams(sentence):
                 unigram_counts[form] += 1
                 if is_initial:
                     initial_counts[form] += 1
             bigram_counts.update(tokenizer.bigrams(sentence))
     return PartialCounts(
-        n_docs=n_docs,
+        n_docs=len(texts),
         unigram_counts=unigram_counts,
         bigram_counts=bigram_counts,
         initial_counts=initial_counts,
@@ -174,33 +100,21 @@ def _count_batch(batch: list[bytes]) -> PartialCounts:
 
 
 def _count_in_batches(
-    archive: Path,
+    batches: Iterable[list[str]],
     *,
-    max_workers: int = 6,
-    per_batch: int = 10_000,
+    desc: str,
+    max_workers: int,
 ) -> PartialCounts:
-    """Start multiple counting jobs for document batches.
-
-    Args:
-        archive: Path to the data (zstd compressed jsonl).
-        max_workers: Max workers for the parallel jobs.
-        per_batch: documents per batch.
-    """
+    """Count batches of texts in parallel and sum the results."""
     with (
         ProcessPoolExecutor(max_workers=max_workers) as pool,
-        tqdm(unit="doc", desc=archive.parent.name) as bar,
+        tqdm(unit="doc", desc=desc) as bar,
     ):
-        partials = pool.map(
-            _count_batch,
-            _stream_zstd(archive, per_batch=per_batch),
-            buffersize=2 * max_workers,
-        )
         unigram_counts = Counter[str]()
         bigram_counts = Counter[str]()
         initial_counts = Counter[str]()
         n_docs = 0
-
-        for partial in partials:
+        for partial in pool.map(_count_batch, batches, buffersize=2 * max_workers):
             unigram_counts.update(partial.unigram_counts)
             bigram_counts.update(partial.bigram_counts)
             initial_counts.update(partial.initial_counts)
@@ -215,27 +129,23 @@ def _count_in_batches(
     )
 
 
-def _write_counts(
-    counts_dir: Path,
-    unigram_counts: Counter[str],
-    initial_counts: Counter[str],
-    bigram_counts: Counter[str],
-) -> None:
-    """Writes the counts to pair of parquet files.
-
-    The files are unigrams.parquet and bigrams.parquet
-    """
+def _write_counts(counts_dir: Path, counts: PartialCounts) -> None:
+    """Write unigrams.parquet and bigrams.parquet."""
+    unigrams = counts.unigram_counts
     pl.DataFrame(
         {
-            "form": list(unigram_counts.keys()),
-            "n": list(unigram_counts.values()),
-            "n_initial": [initial_counts[word] for word in unigram_counts],
+            "form": list(unigrams.keys()),
+            "n": list(unigrams.values()),
+            "n_initial": [counts.initial_counts[word] for word in unigrams],
         },
+        schema=_UNIGRAMS,
     ).write_parquet(counts_dir / "unigrams.parquet")
 
+    bigrams = counts.bigram_counts
     (
         pl.DataFrame(
-            {"bigram": list(bigram_counts.keys()), "n": list(bigram_counts.values())},
+            {"bigram": list(bigrams.keys()), "n": list(bigrams.values())},
+            schema=_BIGRAMS,
         )
         .select(
             pl.col("bigram").str.split_exact(" ", 1).struct.rename_fields(("w1", "w2")),
@@ -246,51 +156,71 @@ def _write_counts(
 
 
 def make_counts(
-    source_dir: Path,
+    splits_dir: Path,
     output_dir: Path,
     *,
     max_workers: int = 6,
     per_batch: int = 10_000,
     force: bool = False,
-) -> Meta:
-    """Count one dataset into out/{unigrams.parquet, bigrams.parquet, meta.json}.
+) -> list[Meta]:
+    """Count every source of every split into output_dir/<split>/<source>/.
+
+    Each directory gets unigrams.parquet, bigrams.parquet and meta.json; it is
+    skipped if its meta.json matches the counts version, the split settings and
+    the source's corpus.
 
     Args:
-        source_dir: The dataset's .jsonl.zst.
-        output_dir: Counts directory of this dataset.
-        max_workers: max parallel workers.
-        per_batch: documents per one worker job.
-        min_counts: cutoff of least frequent words.
-        force: Recount even if up-to-date counts exist.
+        splits_dir: Written by make_splits.
+        output_dir: Counts root.
+        max_workers: Max parallel workers.
+        per_batch: Documents per worker job.
+        force: Recount even if up to date.
 
     Returns:
-        Metadata records for counts.
-
-    Raises:
-        DataError: An input is missing, empty or malformed.
+        Metadata of every counts directory.
     """
-    if not output_dir.exists():
-        output_dir.mkdir(parents=True)
-    if not force and (metafile := (output_dir / "meta.json")).exists():
-        meta = Meta.from_json(metafile.read_text())
-        if meta.tokenizer_version == versions.COUNTS:
-            return meta
+    split_meta = json.loads((splits_dir / "meta.json").read_text())
+    settings = {k: split_meta[k] for k in ("split_version", "train", "test", "seed")}
+    corpora = [CorpusMeta(**c) for c in split_meta["corpora"]]
+    keys = ("tokenizer_version", "splits", "corpus")
+    metas = []
+    for split in SPLITS:
+        for corpus in corpora:
+            out = output_dir / split / corpus.dataset
+            metafile = out / "meta.json"
+            if not force and metafile.exists():
+                old = json.loads(metafile.read_text())
+                current = [versions.COUNTS, settings, asdict(corpus)]
+                if [old.get(k) for k in keys] == current:
+                    metas.append(Meta.from_json(metafile.read_text()))
+                    continue
+            out.mkdir(parents=True, exist_ok=True)
+            metafile.unlink(missing_ok=True)  # counts are complete once it is back
 
-    data_path = source_dir / "data.jsonl.zst"
-    aggregated_counts = _count_in_batches(
-        data_path,
-        max_workers=max_workers,
-        per_batch=per_batch,
-    )
-    _write_counts(
-        output_dir,
-        aggregated_counts.unigram_counts,
-        aggregated_counts.initial_counts,
-        bigram_counts=aggregated_counts.bigram_counts,
-    )
-
-    return _write_meta(
-        data_path,
-        output_dir,
-        totals=Totals.from_counts(aggregated_counts),
-    )
+            texts = (
+                pl.scan_parquet(splits_dir / f"{split}.parquet")
+                .filter(pl.col("source") == corpus.dataset)
+                .select("text")
+                .collect_batches(chunk_size=per_batch)
+            )
+            counts = _count_in_batches(
+                (batch["text"].to_list() for batch in texts),
+                desc=f"{split}/{corpus.dataset}",
+                max_workers=max_workers,
+            )
+            _write_counts(out, counts)
+            meta = Meta(
+                dataset=corpus.dataset,
+                split=split,
+                splits=settings,
+                corpus=corpus,
+                tokenizer_version=versions.COUNTS,
+                docs=counts.n_docs,
+                tokens=counts.unigram_counts.total(),
+                unigrams=len(counts.unigram_counts),
+                bigrams=len(counts.bigram_counts),
+                tools={"python": sys.version.split()[0], "pldict": version("pldict")},
+            )
+            metafile.write_text(meta.to_json())
+            metas.append(meta)
+    return metas

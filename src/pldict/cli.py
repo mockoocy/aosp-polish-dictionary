@@ -55,12 +55,13 @@ def main() -> int:
     sp.add_argument("--output-dir", type=Path, default=Path("splits"))
     sp.add_argument("--force", action="store_true", help="rebuild if up to date")
 
-    mc = sub.add_parser("make_counts", help="tokenize and count datasets, one by one")
+    mc = sub.add_parser("make_counts", help="count words of every split and source")
     mc.add_argument(
-        "datasets",
+        "splits",
         type=Path,
-        nargs="+",
-        help="e.g. data/plwiki; writes OUTPUT_DIR/plwiki/",
+        nargs="?",
+        default=Path("splits"),
+        help="written by make_splits; writes OUTPUT_DIR/<split>/<source>/",
     )
     mc.add_argument("--output-dir", type=Path, default=Path("counts"))
     mc.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
@@ -73,7 +74,7 @@ def main() -> int:
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 
     comb = sub.add_parser("combine", help="combine counts into a .combined wordlist")
-    comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/plwiki")
+    comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/train/*/")
     comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{versions.DICT}"))
 
     args = parser.parse_args()
@@ -112,16 +113,18 @@ def main() -> int:
                     f"{meta.docs[name]} documents, {meta.chars[name] / 1e6:.0f}M chars",
                 )
         case "make_counts":
-            for dataset in args.datasets:
-                out = args.output_dir / dataset.name
-                meta = make_counts(
-                    dataset,
-                    out,
-                    max_workers=args.workers,
-                    force=args.force,
-                    per_batch=args.per_batch,
+            for meta in make_counts(
+                args.splits,
+                args.output_dir,
+                max_workers=args.workers,
+                force=args.force,
+                per_batch=args.per_batch,
+            ):
+                print(
+                    f"{args.output_dir / meta.split / meta.dataset}: "
+                    f"counts v{meta.tokenizer_version}, {meta.docs} documents, "
+                    f"{meta.tokens} tokens",
                 )
-                print(f"{out}: counts v{meta.tokenizer_version}")
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()

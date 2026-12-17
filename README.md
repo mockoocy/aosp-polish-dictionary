@@ -19,21 +19,27 @@ Afterwards whole corpus can be built with:
 uv run pldict make_corpus data/*/
 ```
 
-## Counting
+## Splitting
 
-`pldict make_counts` tokenizes and counts each given dataset directory, one after another, into `counts/<dataset>/` . Datasets already counted with the current tokenizer are skipped; `--force` recounts them.
+`pldict make_splits` splits every corpus into the same train / test / validation fractions and writes one combined file per split to `splits/`.
 
 ```
-uv run pldict make_counts data/plwiki data/gowork
-uv run pldict make_counts data/*/
+uv run pldict make_splits corpus/*/ --train 0.9 --test 0.05 --seed 0
+```
+
+## Counting
+
+`pldict make_counts` tokenizes and counts every source of every split into `counts/<split>/<source>/`. Directories already counted from the same splits and corpus with the current counts version are skipped.
+
+```
+uv run pldict make_counts
 ```
 
 ## Building the wordlist
 
-`pldict combine` sums the counts of the given datasets and writes `out/main_pl.combined`, plus `out/main_pl.json` with the dataset metadata.
+`pldict combine` sums the counts of the given directories and writes `out/v<version>/main_pl.combined`, plus `main_pl.json` with their metadata. Use the train split only:
 
 ```
-uv run pldict combine counts/plwiki counts/gowork
-uv run pldict combine counts/*/
+uv run pldict combine counts/train/*/
 ```
 
