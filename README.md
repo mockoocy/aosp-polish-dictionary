@@ -13,8 +13,8 @@ uv run scripts/fetch_speekleash.py forum_kfd_corpus --out data/
 
 ## Cleaning
 
-`pldict make_corpus` keeps the documents SpeakLeash labels HIGH quality, removes scraping artifacts, and writes `corpus/<dataset>/data.parquet` (`doc_id`, `source`, `text`) with a `meta.json`. Up-to-date datasets are skipped; `--force` rebuilds them.
-
+`pldict make_corpus` normalizes and deduplicates text.
+Afterwards whole corpus can be built with: 
 ```
 uv run pldict make_corpus data/*/
 ```

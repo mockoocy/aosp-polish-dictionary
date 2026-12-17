@@ -3,13 +3,12 @@ from compression import zstd
 from typing import TYPE_CHECKING
 
 import polars as pl
+import pytest
 
 from pldict import corpus
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _write_dataset(path: Path, texts: list[tuple[str, str]], sha256: str) -> None:
@@ -24,20 +23,25 @@ def _write_dataset(path: Path, texts: list[tuple[str, str]], sha256: str) -> Non
 def test_make_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(corpus, "_BATCH_BYTES", 1)  # every document is its own job
     raw, out = tmp_path / "forum", tmp_path / "corpus" / "forum"
+    copied = "Ta strona używa ciasteczek, a to zdanie ma ponad 60 znaków długości."
     texts = [
         ("HIGH", "<b>Cześć</b>  😂"),
         ("LOW", "spam"),
         ("HIGH", " "),
-        ("HIGH", "b"),
+        ("HIGH", copied),
+        ("HIGH", f"{copied} b"),
+        ("HIGH", "Cześć 😂"),
     ]
     _write_dataset(raw, texts, sha256="1")
 
     meta = corpus.make_corpus(raw, out, max_workers=2)
 
-    assert (meta.docs_read, meta.docs, meta.chars) == (4, 2, 8)
+    assert (meta.docs_read, meta.docs_before_dedup, meta.docs) == (6, 4, 3)
+    assert meta.chars == len("Cześć 😂" + copied + "b")
     assert pl.read_parquet(out / "data.parquet").rows() == [
-        ("https://x.pl/0", "forum", "Cześć 😂"),
-        ("https://x.pl/3", "forum", "b"),
+        ("https://x.pl/0", "forum", "Cześć 😂", 0),
+        ("https://x.pl/3", "forum", copied, 0),
+        ("https://x.pl/4", "forum", "b", pytest.approx(1 - 1 / len(f"{copied} b"))),
     ]
     assert sorted(p.name for p in out.iterdir()) == ["data.parquet", "meta.json"]
 

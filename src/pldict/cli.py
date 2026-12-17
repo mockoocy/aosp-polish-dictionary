@@ -80,9 +80,11 @@ def main() -> int:
                     max_workers=args.workers,
                     force=args.force,
                 )
+                repeats = 1 - meta.chars / max(meta.chars_before_dedup, 1)
                 print(
                     f"{out}: corpus v{meta.corpus_version}, "
-                    f"kept {meta.docs} of {meta.docs_read} documents",
+                    f"kept {meta.docs} of {meta.docs_read} documents; "
+                    f"{repeats:.0%} of {meta.quality} text was repeats",
                 )
         case "make_counts":
             for dataset in args.datasets:

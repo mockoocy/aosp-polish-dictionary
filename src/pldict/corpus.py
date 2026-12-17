@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 from tqdm import tqdm
 
-from pldict import versions
+from pldict import dedup, versions
 from pldict.clean import clean
 
 if TYPE_CHECKING:
@@ -34,15 +34,21 @@ class CorpusMeta:
     corpus_version: int
     quality: str
     docs_read: int
+    docs_before_dedup: int  # of the wanted quality
+    chars_before_dedup: int
     docs: int  # rows in data.parquet
     chars: int
 
 
-def _clean_batch(source: str, lines: list[bytes], out: Path) -> tuple[int, int, int]:
+def _clean_batch(
+    source: str,
+    lines: list[bytes],
+    out: Path,
+) -> tuple[Path, int, int, int]:
     """Filter and clean raw JSON lines into one part file.
 
     Returns:
-        Documents read, documents kept, characters kept.
+        The part file, documents read, documents kept, characters kept.
     """
     rows = []
     for line in lines:
@@ -51,7 +57,7 @@ def _clean_batch(source: str, lines: list[bytes], out: Path) -> tuple[int, int, 
         if meta.get("quality") == QUALITY and (text := clean(document["text"])):
             rows.append((meta.get("url") or meta["name"], source, text))
     pl.DataFrame(rows, schema=_SCHEMA, orient="row").write_parquet(out)
-    return len(lines), len(rows), sum(len(text) for *_, text in rows)
+    return out, len(lines), len(rows), sum(len(text) for *_, text in rows)
 
 
 def make_corpus(
@@ -61,7 +67,7 @@ def make_corpus(
     max_workers: int = 6,
     force: bool = False,
 ) -> CorpusMeta:
-    """Clean one dataset into output_dir/{data.parquet, meta.json}.
+    """Clean and deduplicate one dataset into output_dir/{data.parquet, meta.json}.
 
     Files go to <output_dir>.part first; output_dir appears only when complete.
 
@@ -77,47 +83,55 @@ def make_corpus(
     download = json.loads((source_dir / "download.json").read_text())
     metafile = output_dir / "meta.json"
     if not force and metafile.exists():
-        meta = CorpusMeta(**json.loads(metafile.read_text()))
-        built_from = (meta.download["sha256"], meta.corpus_version, meta.quality)
+        old = json.loads(metafile.read_text())
+        built_from = (old["download"]["sha256"], old["corpus_version"], old["quality"])
         if built_from == (download["sha256"], versions.CORPUS, QUALITY):
-            return meta
+            return CorpusMeta(**old)
 
     tmp = output_dir.with_name(output_dir.name + ".part")
-    parts = tmp / "parts"
+    cleaned, deduped = tmp / "cleaned", tmp / "deduped"
     shutil.rmtree(tmp, ignore_errors=True)
-    parts.mkdir(parents=True)
+    cleaned.mkdir(parents=True)
+    deduped.mkdir()
 
-    docs_read = docs = chars = 0
     with (
         zstd.open(source_dir / "data.jsonl.zst") as stream,
         ProcessPoolExecutor(max_workers) as pool,
-        tqdm(unit="doc", desc=source_dir.name) as bar,
+        tqdm(unit="doc", desc=f"{source_dir.name}: clean") as bar,
     ):
-        for n_read, n_docs, n_chars in pool.map(
+        parts = []
+        for part in pool.map(
             partial(_clean_batch, source_dir.name),
             iter(lambda: stream.readlines(_BATCH_BYTES), []),
-            (parts / f"{i:06}.parquet" for i in itertools.count()),
+            (cleaned / f"{i:06}.parquet" for i in itertools.count()),
             buffersize=2 * max_workers,
         ):
-            docs_read += n_read
-            docs += n_docs
-            chars += n_chars
-            bar.update(n_read)
+            parts.append(part)
+            bar.update(part[1])
+    paths, docs_read, docs, chars = zip(*parts, strict=True)
+    docs_left, chars_left = dedup.dedupe_parts(
+        paths,
+        deduped,
+        desc=f"{source_dir.name}: dedupe",
+    )
 
-    pl.scan_parquet(parts / "*.parquet").sink_parquet(
+    pl.scan_parquet(deduped / "*.parquet").sink_parquet(
         tmp / "data.parquet",
         row_group_size=_ROW_GROUP,
     )
-    shutil.rmtree(parts)
+    shutil.rmtree(cleaned)
+    shutil.rmtree(deduped)
 
     meta = CorpusMeta(
         dataset=source_dir.name,
         download=download,
         corpus_version=versions.CORPUS,
         quality=QUALITY,
-        docs_read=docs_read,
-        docs=docs,
-        chars=chars,
+        docs_read=sum(docs_read),
+        docs_before_dedup=sum(docs),
+        chars_before_dedup=sum(chars),
+        docs=docs_left,
+        chars=chars_left,
     )
     (tmp / "meta.json").write_text(
         json.dumps(asdict(meta), indent=2, ensure_ascii=False) + "\n",
