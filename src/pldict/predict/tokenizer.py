@@ -18,8 +18,8 @@ from pldict.predict.futo import FUTO_SYMBOLS
 if TYPE_CHECKING:
     from pathlib import Path
 
-# The settings of FUTO's English v1 tokenizer
-# A change here: bump versions.TOKENIZER.
+POLISH_LETTERS = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż"
+
 OPTIONS = {
     "model_type": "unigram",
     "treat_whitespace_as_suffix": True,  # "do " -> "do▁": a trailing space ends a word
@@ -33,6 +33,7 @@ OPTIONS = {
     "eos_id": 2,
     "unk_id": 3,
     "user_defined_symbols": list(FUTO_SYMBOLS),  # ids 4-303, as in FUTO's model
+    "required_chars": POLISH_LETTERS + POLISH_LETTERS.upper(),
     "input_format": "tsv",  # "word<TAB>count" lines, from word_counts
     "input_sentence_size": 0,  # use every word given
 }
