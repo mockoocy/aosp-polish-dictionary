@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from pldict import versions
+from pldict.build import build
 from pldict.corpus import CorpusMeta
 
 if TYPE_CHECKING:
@@ -61,8 +62,7 @@ def make_splits(  # noqa: PLR0913
     """Split corpora into output_dir/{train,test,validation}.parquet + meta.json.
 
     Each corpus is split on its own; each split holds all corpora, in the order
-    given. Files go to <output_dir>.part first; output_dir appears only when
-    complete.
+    given.
 
     Args:
         corpus_dirs: Directories written by make_corpus.
@@ -78,52 +78,49 @@ def make_splits(  # noqa: PLR0913
     corpora = [
         CorpusMeta(**json.loads((d / "meta.json").read_text())) for d in corpus_dirs
     ]
-    metafile = output_dir / "meta.json"
-    if not force and metafile.exists():
-        old = json.loads(metafile.read_text())
-        current = [versions.SPLITS, train, test, seed, [asdict(c) for c in corpora]]
-        keys = ("split_version", "train", "test", "seed", "corpora")
-        if [old[k] for k in keys] == current:
-            return SplitMeta(**{**old, "corpora": corpora})
 
-    output_dir = output_dir.resolve()  # a symlink: replace its target, keep it
-    tmp = output_dir.with_name(output_dir.name + ".part")
-    shutil.rmtree(tmp, ignore_errors=True)
-    for name in SPLITS:
-        (tmp / name).mkdir(parents=True)
-
-    docs = dict.fromkeys(SPLITS, 0)
-    chars = dict.fromkeys(SPLITS, 0)
-    for corpus_dir in corpus_dirs:
-        documents = pl.read_parquet(corpus_dir / "data.parquet").with_columns(
-            split=split_column(train=train, test=test, seed=seed),
-        )
+    def make(out: Path) -> SplitMeta:
         for name in SPLITS:
-            part = documents.filter(pl.col("split") == name).drop("split")
-            part.write_parquet(tmp / name / f"{corpus_dir.name}.parquet")
-            docs[name] += len(part)
-            chars[name] += int(part["text"].str.len_chars().sum())
+            (out / name).mkdir()
+        docs = dict.fromkeys(SPLITS, 0)
+        chars = dict.fromkeys(SPLITS, 0)
+        for corpus_dir in corpus_dirs:
+            documents = pl.read_parquet(corpus_dir / "data.parquet").with_columns(
+                split=split_column(train=train, test=test, seed=seed),
+            )
+            for name in SPLITS:
+                part = documents.filter(pl.col("split") == name).drop("split")
+                part.write_parquet(out / name / f"{corpus_dir.name}.parquet")
+                docs[name] += len(part)
+                chars[name] += int(part["text"].str.len_chars().sum())
 
-    for name in SPLITS:
-        parts = [tmp / name / f"{d.name}.parquet" for d in corpus_dirs]
-        pl.scan_parquet(parts).sink_parquet(
-            tmp / f"{name}.parquet",
-            row_group_size=_ROW_GROUP,
+        for name in SPLITS:
+            parts = [out / name / f"{d.name}.parquet" for d in corpus_dirs]
+            pl.scan_parquet(parts).sink_parquet(
+                out / f"{name}.parquet",
+                row_group_size=_ROW_GROUP,
+            )
+            shutil.rmtree(out / name)
+        return SplitMeta(
+            split_version=versions.SPLITS,
+            train=train,
+            test=test,
+            seed=seed,
+            corpora=corpora,
+            docs=docs,
+            chars=chars,
         )
-        shutil.rmtree(tmp / name)
 
-    meta = SplitMeta(
-        split_version=versions.SPLITS,
-        train=train,
-        test=test,
-        seed=seed,
-        corpora=corpora,
-        docs=docs,
-        chars=chars,
-    )
-    (tmp / "meta.json").write_text(
-        json.dumps(asdict(meta), indent=2, ensure_ascii=False) + "\n",
-    )
-    shutil.rmtree(output_dir, ignore_errors=True)
-    tmp.rename(output_dir)
-    return meta
+    key = {
+        "split_version": versions.SPLITS,
+        "train": train,
+        "test": test,
+        "seed": seed,
+        "corpora": [asdict(c) for c in corpora],
+    }
+    return build(output_dir, key, make, _read_meta, force=force)
+
+
+def _read_meta(record: dict) -> SplitMeta:
+    corpora = [CorpusMeta(**c) for c in record["corpora"]]
+    return SplitMeta(**{**record, "corpora": corpora})

@@ -4,11 +4,10 @@ Builds a Polish dictionary for AOSP-based keyboards (FUTO Keyboard, HeliBoard) f
 
 ## Getting data
 
-`scripts/fetch_speekleash.py` downloads one [SpeakLeash](https://speakleash.org) dataset into `downloads/<dataset>/` (`data.jsonl.zst`, `manifest.json`, and `download.json` with url, sha256 and fetch time):
+`pldict fetch_speakleash` downloads one [SpeakLeash](https://speakleash.org) dataset into `data/<dataset>/` (`data.jsonl.zst`, `manifest.json`, and `meta.json` with url, sha256 and fetch time). It always downloads again.
 
 ```
-uv run scripts/fetch_speekleash.py plwiki
-uv run scripts/fetch_speekleash.py forum_kfd_corpus --out data/
+uv run pldict fetch_speakleash plwiki
 ```
 
 ## Cleaning

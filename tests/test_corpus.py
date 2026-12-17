@@ -17,7 +17,7 @@ def _write_dataset(path: Path, texts: list[tuple[str, str]], sha256: str) -> Non
         for i, (quality, text) in enumerate(texts):
             meta = {"url": f"https://x.pl/{i}", "quality": quality}
             f.write(json.dumps({"text": text, "meta": meta}) + "\n")
-    (path / "download.json").write_text(json.dumps({"sha256": sha256}))
+    (path / "meta.json").write_text(json.dumps({"sha256": sha256}))
 
 
 def test_make_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,16 +56,3 @@ def test_rebuilds_only_when_the_input_changed(tmp_path: Path) -> None:
     assert corpus.make_corpus(raw, out, max_workers=1).docs == 1
     _write_dataset(raw, longer, sha256="2")
     assert corpus.make_corpus(raw, out, max_workers=1).docs == len(longer)
-
-
-def test_output_dir_can_be_a_symlink(tmp_path: Path) -> None:
-    raw, real, link = tmp_path / "forum", tmp_path / "disk" / "forum", tmp_path / "x"
-    _write_dataset(raw, [("HIGH", "a")], sha256="1")
-    real.mkdir(parents=True)
-    link.symlink_to(real)
-
-    corpus.make_corpus(raw, link, max_workers=1)
-
-    assert link.is_symlink()
-    assert (real / "data.parquet").exists()
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["disk", "forum", "x"]

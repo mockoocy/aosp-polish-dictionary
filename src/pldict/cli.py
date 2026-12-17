@@ -19,8 +19,8 @@ def _fetch_speakleash(
 ) -> None:
     """Download one SpeakLeash dataset into DATA/DATASET/."""
     dst = data_dir / dataset_name
-    sha256 = fetch_speakleash(dataset_name, dst, datetime.now().astimezone())
-    print(f"fetched {dataset_name} into {dst}\n {sha256=}")
+    download = fetch_speakleash(dataset_name, dst, datetime.now().astimezone())
+    print(f"fetched {dataset_name} into {dst}\n sha256={download.sha256}")
 
 
 def main() -> int:

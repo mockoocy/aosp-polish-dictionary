@@ -1,5 +1,6 @@
 """Models, functions related to counting :)"""
 
+import itertools
 import json
 import sys
 from collections import Counter
@@ -12,6 +13,7 @@ import polars as pl
 from tqdm import tqdm
 
 from pldict import versions
+from pldict.build import build
 from pldict.corpus import CorpusMeta
 from pldict.dict import tokenizer
 from pldict.split import SPLITS
@@ -43,20 +45,12 @@ class Meta:
     bigrams: int
     tools: dict[str, str]
 
-    def to_json(self) -> str:
-        """Serialize.
-
-        Returns:
-            meta.json contents.
-        """
-        return json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n"
-
     @classmethod
-    def from_json(cls, text: str) -> Self:
-        """Parse meta.json.
+    def from_record(cls, record: dict) -> Self:
+        """Parse a loaded meta.json.
 
         Args:
-            text: meta.json contents.
+            record: meta.json contents.
 
         Returns:
             The record.
@@ -64,7 +58,6 @@ class Meta:
         Raises:
             DataError: Not a valid meta.json.
         """
-        record = json.loads(text)
         try:
             return cls(**{**record, "corpus": CorpusMeta(**record["corpus"])})
         except (ValueError, KeyError, TypeError) as e:
@@ -182,21 +175,10 @@ def make_counts(
     split_meta = json.loads((splits_dir / "meta.json").read_text())
     settings = {k: split_meta[k] for k in ("split_version", "train", "test", "seed")}
     corpora = [CorpusMeta(**c) for c in split_meta["corpora"]]
-    keys = ("tokenizer_version", "splits", "corpus")
     metas = []
-    for split in SPLITS:
-        for corpus in corpora:
-            out = output_dir / split / corpus.dataset
-            metafile = out / "meta.json"
-            if not force and metafile.exists():
-                old = json.loads(metafile.read_text())
-                current = [versions.COUNTS, settings, asdict(corpus)]
-                if [old.get(k) for k in keys] == current:
-                    metas.append(Meta.from_json(metafile.read_text()))
-                    continue
-            out.mkdir(parents=True, exist_ok=True)
-            metafile.unlink(missing_ok=True)  # counts are complete once it is back
-
+    for split, corpus in itertools.product(SPLITS, corpora):
+        # defaults bind this iteration's values
+        def make(out: Path, split: str = split, corpus: CorpusMeta = corpus) -> Meta:
             texts = (
                 pl.scan_parquet(splits_dir / f"{split}.parquet")
                 .filter(pl.col("source") == corpus.dataset)
@@ -209,7 +191,7 @@ def make_counts(
                 max_workers=max_workers,
             )
             _write_counts(out, counts)
-            meta = Meta(
+            return Meta(
                 dataset=corpus.dataset,
                 split=split,
                 splits=settings,
@@ -221,6 +203,12 @@ def make_counts(
                 bigrams=len(counts.bigram_counts),
                 tools={"python": sys.version.split()[0], "pldict": version("pldict")},
             )
-            metafile.write_text(meta.to_json())
-            metas.append(meta)
+
+        key = {
+            "tokenizer_version": versions.COUNTS,
+            "splits": settings,
+            "corpus": asdict(corpus),
+        }
+        out = output_dir / split / corpus.dataset
+        metas.append(build(out, key, make, Meta.from_record, force=force))
     return metas

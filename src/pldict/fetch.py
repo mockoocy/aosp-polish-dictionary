@@ -1,18 +1,28 @@
 """Downloading SpeakLeash datasets."""
 
 import hashlib
-import json
-import shutil
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import requests
 from tqdm import tqdm
+
+from pldict.build import build
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
 BASE = "https://d6t0.c15.e2-2.dev/speakleash-ds-pub/datasets_text/"
+
+
+@dataclass(frozen=True, slots=True)
+class Download:
+    """meta.json of a downloaded dataset."""
+
+    url: str
+    sha256: str  # of data.jsonl.zst
+    fetched_at: str
 
 
 def _download(url: str, path: Path) -> None:
@@ -32,38 +42,26 @@ def _download(url: str, path: Path) -> None:
                 bar.update(len(chunk))
 
 
-def fetch_speakleash(dataset: str, dst: Path, now: datetime) -> str:
-    """Download one dataset into dst/{data.jsonl.zst, manifest.json, download.json}.
+def fetch_speakleash(dataset: str, dst: Path, now: datetime) -> Download:
+    """Download one dataset into dst/{data.jsonl.zst, manifest.json, meta.json}.
 
-    Files go to <dst>.part first; dst appears only after both downloads succeed,
-    and a rerun replaces it. download.json records url, sha256 and fetch time.
+    Always downloads; a rerun replaces dst once both downloads succeed.
 
     Args:
         dataset: SpeakLeash dataset name, e.g. "plwiki".
         dst: Output directory.
-        now: Fetch time for download.json.
+        now: Fetch time for meta.json.
 
     Returns:
-        sha256 of data.jsonl.zst.
+        The record written to meta.json.
     """
-    dst = dst.resolve()  # a symlink: replace its target, keep it
-    tmp = dst.with_name(dst.name + ".part")
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-
     url = f"{BASE}{dataset}.jsonl.zst"
-    _download(url, tmp / "data.jsonl.zst")
-    _download(f"{BASE}{dataset}.manifest", tmp / "manifest.json")
 
-    with (tmp / "data.jsonl.zst").open("rb") as f:
-        sha256 = hashlib.file_digest(f, "sha256").hexdigest()
-    record = {
-        "url": url,
-        "sha256": sha256,
-        "fetched_at": now.isoformat(timespec="seconds"),
-    }
-    (tmp / "download.json").write_text(json.dumps(record, indent=2) + "\n")
+    def make(out: Path) -> Download:
+        _download(url, out / "data.jsonl.zst")
+        _download(f"{BASE}{dataset}.manifest", out / "manifest.json")
+        with (out / "data.jsonl.zst").open("rb") as f:
+            sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+        return Download(url, sha256, now.isoformat(timespec="seconds"))
 
-    shutil.rmtree(dst, ignore_errors=True)
-    tmp.rename(dst)
-    return sha256
+    return build(dst, {}, make, lambda d: Download(**d), force=True)
