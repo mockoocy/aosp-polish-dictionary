@@ -10,6 +10,7 @@ from pldict.corpus import make_corpus
 from pldict.dict.combine import make_combined
 from pldict.dict.counts import make_counts
 from pldict.fetch import fetch_speakleash
+from pldict.predict.tokenizer import TokenizerSettings, make_tokenizer
 from pldict.split import SPLITS, make_splits
 
 
@@ -21,6 +22,72 @@ def _fetch_speakleash(
     dst = data_dir / dataset_name
     download = fetch_speakleash(dataset_name, dst, datetime.now().astimezone())
     print(f"fetched {dataset_name} into {dst}\n sha256={download.sha256}")
+
+
+def _make_corpus(args: argparse.Namespace) -> None:
+    for dataset in args.datasets:
+        out = args.output_dir / dataset.name
+        meta = make_corpus(dataset, out, max_workers=args.workers, force=args.force)
+        repeats = 1 - meta.chars / max(meta.chars_before_dedup, 1)
+        print(
+            f"{out}: corpus v{meta.corpus_version}, "
+            f"kept {meta.docs} of {meta.docs_read} documents; "
+            f"{repeats:.0%} of {meta.quality} text was repeats",
+        )
+
+
+def _make_splits(args: argparse.Namespace) -> None:
+    meta = make_splits(
+        args.corpora,
+        args.output_dir,
+        train=args.train,
+        test=args.test,
+        seed=args.seed,
+        force=args.force,
+    )
+    for name in SPLITS:
+        print(
+            f"{args.output_dir / name}.parquet: splits v{meta.split_version}, "
+            f"{meta.docs[name]} documents, {meta.chars[name] / 1e6:.0f}M chars",
+        )
+
+
+def _make_counts(args: argparse.Namespace) -> None:
+    for meta in make_counts(
+        args.splits,
+        args.output_dir,
+        max_workers=args.workers,
+        force=args.force,
+        per_batch=args.per_batch,
+    ):
+        print(
+            f"{args.output_dir / meta.split / meta.dataset}: "
+            f"counts v{meta.tokenizer_version}, {meta.docs} documents, "
+            f"{meta.tokens} tokens",
+        )
+
+
+def _train_tokenizer(args: argparse.Namespace) -> None:
+    out = args.output_dir or Path("tokenizers") / f"spm{args.vocab_size}"
+    meta = make_tokenizer(
+        args.splits,
+        out,
+        TokenizerSettings(args.vocab_size, args.min_count),
+        threads=args.workers,
+        force=args.force,
+    )
+    print(
+        f"{out}: tokenizer v{meta.tokenizer_version}, trained on "
+        f"{meta.words} words covering {meta.word_coverage:.2%} of train",
+    )
+    for source, m in meta.metrics.items():
+        print(
+            f"  {source:44}{m['tokens_per_word']:7.3f} tokens/word"
+            f"{m['byte_share']:9.3%} bytes"
+            f"{m['normalized_share']:8.1%} normalized",
+        )
+    if failures := meta.metrics["all"]["round_trip_failures"]:
+        print(f"WARNING: {failures} documents did not decode back to themselves")
 
 
 def main() -> int:
@@ -73,6 +140,14 @@ def main() -> int:
     )
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 
+    tok = sub.add_parser("train_tokenizer", help="train the keyboard model's tokenizer")
+    tok.add_argument("splits", type=Path, nargs="?", default=Path("splits"))
+    tok.add_argument("--vocab-size", type=int, default=15008, help="FUTO English's")
+    tok.add_argument("--min-count", type=int, default=2, help="drop rarer train words")
+    tok.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
+    tok.add_argument("--output-dir", type=Path, help="default: tokenizers/spm<size>")
+    tok.add_argument("--force", action="store_true", help="retrain if up to date")
+
     comb = sub.add_parser("combine", help="combine counts into a .combined wordlist")
     comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/train/*/")
     comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{versions.DICT}"))
@@ -82,49 +157,15 @@ def main() -> int:
         case "fetch_speakleash":
             _fetch_speakleash(args.data, args.dataset)
         case "make_corpus":
-            for dataset in args.datasets:
-                out = args.output_dir / dataset.name
-                meta = make_corpus(
-                    dataset,
-                    out,
-                    max_workers=args.workers,
-                    force=args.force,
-                )
-                repeats = 1 - meta.chars / max(meta.chars_before_dedup, 1)
-                print(
-                    f"{out}: corpus v{meta.corpus_version}, "
-                    f"kept {meta.docs} of {meta.docs_read} documents; "
-                    f"{repeats:.0%} of {meta.quality} text was repeats",
-                )
+            _make_corpus(args)
         case "make_splits":
             if not (args.train > 0 and args.test >= 0 and args.train + args.test <= 1):
                 parser.error("need 0 < --train, 0 <= --test, --train + --test <= 1")
-            meta = make_splits(
-                args.corpora,
-                args.output_dir,
-                train=args.train,
-                test=args.test,
-                seed=args.seed,
-                force=args.force,
-            )
-            for name in SPLITS:
-                print(
-                    f"{args.output_dir / name}.parquet: splits v{meta.split_version}, "
-                    f"{meta.docs[name]} documents, {meta.chars[name] / 1e6:.0f}M chars",
-                )
+            _make_splits(args)
         case "make_counts":
-            for meta in make_counts(
-                args.splits,
-                args.output_dir,
-                max_workers=args.workers,
-                force=args.force,
-                per_batch=args.per_batch,
-            ):
-                print(
-                    f"{args.output_dir / meta.split / meta.dataset}: "
-                    f"counts v{meta.tokenizer_version}, {meta.docs} documents, "
-                    f"{meta.tokens} tokens",
-                )
+            _make_counts(args)
+        case "train_tokenizer":
+            _train_tokenizer(args)
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()
