@@ -9,6 +9,7 @@ from pldict import versions
 from pldict.corpus import make_corpus
 from pldict.dict.combine import make_combined
 from pldict.dict.counts import make_counts
+from pldict.dict.evaluate import evaluate_dictionary
 from pldict.fetch import fetch_speakleash
 from pldict.predict.tokenizer import TokenizerSettings, make_tokenizer
 from pldict.split import SPLITS, make_splits
@@ -90,12 +91,7 @@ def _train_tokenizer(args: argparse.Namespace) -> None:
         print(f"WARNING: {failures} documents did not decode back to themselves")
 
 
-def main() -> int:
-    """Invoke the tool.
-
-    Returns:
-        Exit code.
-    """
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pldict")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -152,6 +148,20 @@ def main() -> int:
     comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/train/*/")
     comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{versions.DICT}"))
 
+    ev = sub.add_parser("evaluate_dict", help="score a dictionary's suggestions")
+    ev.add_argument("dictionary", type=Path, help="e.g. out/v5-train/main_pl.combined")
+    ev.add_argument("counts", type=Path, nargs="+", help="e.g. counts/validation/*/")
+    ev.add_argument("--letters", type=int, nargs="+", default=[0, 1, 2, 3])
+    return parser
+
+
+def main() -> int:
+    """Invoke the tool.
+
+    Returns:
+        Exit code.
+    """
+    parser = _parser()
     args = parser.parse_args()
     match args.command:
         case "fetch_speakleash":
@@ -171,4 +181,6 @@ def main() -> int:
             date = datetime.now().astimezone()
             make_combined(args.counts, output, date=int(date.timestamp()))
             print(f"Wrote {output}")
+        case "evaluate_dict":
+            print(evaluate_dictionary(args.dictionary, args.counts, args.letters))
     return 0

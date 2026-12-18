@@ -139,6 +139,7 @@ def _combine_counts(
             "w1",
             "w2",
             "f_w2",
+            "n_bi",
             f_bi=_zipf_score(pl.col("n_bi") / pl.col("n_w1")),
         )
         .filter(pl.col("f_bi") > pl.col("f_w2"))
@@ -167,14 +168,16 @@ def make_combined(
 ) -> None:
     """Write the .combined wordlist built from counts_dirs to output.
 
-    Next to it, a .json file of the same name records the datasets used
-    (their meta.json) and row counts.
+    Next to it, with the same name: .json records the datasets used (their
+    meta.json) and row counts; .words.parquet (word, f, n) and .nexts.parquet
+    (w1, w2, f, n) hold exactly the words and next words the wordlist lists.
     """
     datasets = [json.loads((d / "meta.json").read_text()) for d in counts_dirs]
     print(f"building dict v{version} from:")
     for d in datasets:
         print(f"  {d['dataset']} (counts v{d['tokenizer_version']})")
-    rows = _combine_counts(counts_dirs).select("w1", "f_w1", "w2", "f_bi")
+    table = _combine_counts(counts_dirs)
+    rows = table.select("w1", "f_w1", "w2", "f_bi")
     lines = [HEADER.format(date=date, version=version)]
     prev = None
     for w1, f_w1, w2, f_bi in rows.iter_rows():
@@ -185,6 +188,16 @@ def make_combined(
             lines.append("  " + BIGRAM.format(word=w2, freq=f_bi))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    table.select(word="w1", f="f_w1", n="n_w1").unique(
+        "word",
+        maintain_order=True,
+    ).write_parquet(output.with_suffix(".words.parquet"))
+    table.filter(pl.col("w2").is_not_null()).select(
+        "w1",
+        "w2",
+        f="f_bi",
+        n="n_bi",
+    ).write_parquet(output.with_suffix(".nexts.parquet"))
     output.with_suffix(".json").write_text(
         json.dumps(
             {
