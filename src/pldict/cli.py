@@ -12,6 +12,7 @@ from pldict.dict.counts import make_counts
 from pldict.dict.evaluate import evaluate_dictionary
 from pldict.fetch import fetch_speakleash
 from pldict.predict.encode import make_encoded
+from pldict.predict.export import export_gguf
 from pldict.predict.tokenizer import TokenizerSettings, make_tokenizer
 from pldict.split import SPLITS, make_splits
 
@@ -108,7 +109,7 @@ def _encode_splits(args: argparse.Namespace) -> None:
         )
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 (one statement per option)
     parser = argparse.ArgumentParser(prog="pldict")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -185,6 +186,18 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument("dictionary", type=Path, help="e.g. out/v5-train/main_pl.combined")
     ev.add_argument("counts", type=Path, nargs="+", help="e.g. counts/validation/*/")
     ev.add_argument("--letters", type=int, nargs="+", default=[0, 1, 2, 3])
+
+    gg = sub.add_parser("export_gguf", help="write a trained model as a FUTO GGUF")
+    gg.add_argument("model", type=Path, help="e.g. models/v1, written by train_model")
+    gg.add_argument("--tokenizer", type=Path, default=Path("tokenizers/spm15008"))
+    gg.add_argument(
+        "--llama-cpp",
+        type=Path,
+        default=Path("llama.cpp"),
+        help="checkout with convert_hf_to_gguf.py; llama-quantize must be in PATH",
+    )
+    gg.add_argument("--name", default="Polski v1", help="shown in the keyboard")
+    gg.add_argument("--quant", default="Q6_K", help="FUTO's English model is Q6_K")
     return parser
 
 
@@ -230,4 +243,17 @@ def main() -> int:  # noqa: C901 (one flat case per command)
             print(f"Wrote {output}")
         case "evaluate_dict":
             print(evaluate_dictionary(args.dictionary, args.counts, args.letters))
+        case "export_gguf":
+            out = args.model / f"pl-{args.quant.lower()}.gguf"
+            day = datetime.now().astimezone().date()
+            export_gguf(
+                args.model / "model",
+                args.tokenizer / "tokenizer.model",
+                args.llama_cpp,
+                out,
+                name=args.name,
+                history=f"{day}: Model created",
+                quant=args.quant,
+            )
+            print(f"Wrote {out}")
     return 0
