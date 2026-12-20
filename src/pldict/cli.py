@@ -11,6 +11,7 @@ from pldict.dict.combine import make_combined
 from pldict.dict.counts import make_counts
 from pldict.dict.evaluate import evaluate_dictionary
 from pldict.fetch import fetch_speakleash
+from pldict.predict.encode import make_encoded
 from pldict.predict.tokenizer import TokenizerSettings, make_tokenizer
 from pldict.split import SPLITS, make_splits
 
@@ -91,6 +92,22 @@ def _train_tokenizer(args: argparse.Namespace) -> None:
         print(f"WARNING: {failures} documents did not decode back to themselves")
 
 
+def _encode_splits(args: argparse.Namespace) -> None:
+    out = args.output_dir or Path("encoded") / args.tokenizer.name
+    meta = make_encoded(
+        args.splits,
+        args.tokenizer,
+        out,
+        max_workers=args.workers,
+        force=args.force,
+    )
+    for name in SPLITS:
+        print(
+            f"{out / name}.parquet: encoded v{meta.encoded_version}, "
+            f"{meta.count[name]} examples, {meta.dropped[name]} dropped",
+        )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pldict")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -144,6 +161,22 @@ def _parser() -> argparse.ArgumentParser:
     tok.add_argument("--output-dir", type=Path, help="default: tokenizers/spm<size>")
     tok.add_argument("--force", action="store_true", help="retrain if up to date")
 
+    enc = sub.add_parser("encode_splits", help="encode the splits for model training")
+    enc.add_argument("tokenizer", type=Path, help="e.g. tokenizers/spm15008")
+    enc.add_argument("--splits", type=Path, default=Path("splits"))
+    enc.add_argument("--output-dir", type=Path, help="default: encoded/<tokenizer>")
+    enc.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
+    enc.add_argument("--force", action="store_true", help="re-encode if up to date")
+
+    tr = sub.add_parser("train_model", help="pre-train the keyboard model")
+    tr.add_argument("encoded", type=Path, help="e.g. encoded/spm15008")
+    tr.add_argument("--output-dir", type=Path, default=Path("models/v1"))
+    # train.SHAPES, not imported here: train.py loads torch
+    tr.add_argument("--shape", choices=("futo", "tiny"), default="futo")
+    tr.add_argument("--rows", type=int, default=160, help="windows per step")
+    tr.add_argument("--peak-lr", type=float, default=6e-4)
+    tr.add_argument("--seed", type=int, default=0, help="of weights and window order")
+
     comb = sub.add_parser("combine", help="combine counts into a .combined wordlist")
     comb.add_argument("counts", type=Path, nargs="+", help="e.g. counts/train/*/")
     comb.add_argument("--output-dir", type=Path, default=Path(f"out/v{versions.DICT}"))
@@ -155,7 +188,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
+def main() -> int:  # noqa: C901 (one flat case per command)
     """Invoke the tool.
 
     Returns:
@@ -176,6 +209,20 @@ def main() -> int:
             _make_counts(args)
         case "train_tokenizer":
             _train_tokenizer(args)
+        case "encode_splits":
+            _encode_splits(args)
+        case "train_model":
+            # Only here: torch must not load in other commands' worker processes.
+            from pldict.predict.train import train  # noqa: PLC0415
+
+            train(
+                args.encoded,
+                args.output_dir,
+                shape=args.shape,
+                rows=args.rows,
+                peak_lr=args.peak_lr,
+                seed=args.seed,
+            )
         case "combine":
             output = args.output_dir / "main_pl.combined"
             date = datetime.now().astimezone()
