@@ -12,10 +12,14 @@ dependencies = [
     "sentencepiece>=0.2.3",
     "torch>=2.15.0",
     "tqdm>=4.70.1",
+    "transformers[torch]>=5.27.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.15"]
+notebooks = [
+    "marimo>=0.26.1",
+]
 
 [project.scripts]
 pldict = "pldict.cli:main"

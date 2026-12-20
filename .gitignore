@@ -13,3 +13,5 @@ data
 counts/
 corpus
 splits
+encoded/
+models/
