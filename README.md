@@ -37,8 +37,8 @@ Polish, that can be found in mine:
 ```
 
 The outputs of the whole chain are two files:
-- a Polish dictionary (`.dict`),
-- a Polish language model for FUTO Keyboard (`.gguf`).
+- a Polish dictionary (`.dict`), available at [Mockini/pldict](https://huggingface.co/datasets/Mockini/pldict),
+- a Polish language model for FUTO Keyboard (`.gguf`), available at [Mockini/pldict-lm](https://huggingface.co/Mockini/pldict-lm).
 
 The former is built from around 1.3 billion words, with rather minimal pruning.
 This is also worth noting that mine does differentiate between capital
