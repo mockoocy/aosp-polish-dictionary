@@ -10,8 +10,11 @@ wheels/
 .venv
 downloads/
 data
-counts/
+counts
 corpus
 splits
-encoded/
-models/
+encoded
+models
+tokenizers
+# Cloned repo, for the quantization step
+llama.cpp 
