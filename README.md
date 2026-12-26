@@ -1,44 +1,244 @@
 # pldict
 
-Builds a Polish dictionary for AOSP-based keyboards (FUTO Keyboard, HeliBoard) from real word and bigram counts, weighted towards how people actually type.
+This is a project used to create .dict files for AOSP keyboards such as
+the [FUTO Keyboard](https://github.com/futo-org/android-keyboard) or
+[HeliBoard](https://github.com/HeliBorg/HeliBoard).
 
-## Getting data
 
-`pldict fetch_speakleash` downloads one [SpeakLeash](https://speakleash.org) dataset into `data/<dataset>/` (`data.jsonl.zst`, `manifest.json`, and `meta.json` with url, sha256 and fetch time). It always downloads again.
+Most of the projects I have seen use pure n-gram frequency data, which are mostly
+easy to find online, e.g. [KWJP](https://github.com/ipipan/kwjp100-varia/tree/main/freqlists).
+This project uses data scraped by the [SpeakLeash](https://speakleash.org) project.
+The idea was to have the autocomplete be closer to real typing patterns, since
+the ready corpora don't seem to contain various phrases used in spoken
+Polish, that can be found in mine:
+
+```plaintext
+ word=odjaniepawla,f=29
+ word=XDD,f=83
+ word=XDDD,f=78
+ word=XDDDD,f=69
+ word=XDDDDD,f=61
+ word=XDDDDDD,f=55
+ word=XDDDDDDD,f=61
+ word=XDDDDDDDD,f=51
+ word=XDDDDDDDDD,f=47
+ word=XDDDDDDDDDD,f=48
+ word=XDDDDDDDDDDD,f=47
+ word=XDDDDDDDDDDDD,f=42
+ word=XDDDDDDDDDDDDD,f=38
+ word=XDDDDDDDDDDDDDD,f=40
+ word=XDDDDDDDDDDDDDDD,f=39
+ word=XDDDDDDDDDDDDDDDD,f=36
+ word=XDDDDDDDDDDDDDDDDD,f=34
+ word=XDDDDDDDDDDDDDDDDDD,f=33
+ word=XDDDDDDDDDDDDDDDDDDD,f=32
+ word=XDDDDDDDDDDDDDDDDDDDD,f=33
+ word=XDDDDDDDDDDDDDDDDDDDDDD,f=30
+```
+
+The outputs of the whole chain are two files:
+- a Polish dictionary (`.dict`),
+- a Polish language model for FUTO Keyboard (`.gguf`).
+
+The former is built from around 1.3 billion words, with rather minimal pruning.
+This is also worth noting that mine does differentiate between capital
+and non-capital letters, albeit I am not sure if that would be the way to go
+forward. Essentially I'd love to have some free time to make ablations.
+
+
+## Setup
+
+- Install: `uv sync`
+- List commands: `uv run pldict --help`
+- List a command's options: `uv run pldict <command> --help`
+
+Needed only for some steps:
+
+- `pldict combine`: Java and `dicttool_aosp.jar` (not in this repo)
+- training and evaluating the model: a CUDA GPU
+- `pldict export_gguf`: a llama.cpp checkout and `llama-quantize` in `PATH`.
+
+## Prepare the Data
+
+Needed for both the dictionary and the model.
+
+### 1. Download a Dataset
 
 ```
 uv run pldict fetch_speakleash plwiki
 ```
 
-## Cleaning
+Writes: `data/plwiki/`
+Datasets are available there: https://speakleash.org/dashboard/
 
-`pldict make_corpus` normalizes and deduplicates text.
-Afterwards whole corpus can be built with: 
+### 2. Clean and Deduplicate
+
 ```
 uv run pldict make_corpus data/*/
 ```
 
-## Splitting
+- Writes: `corpus/<dataset>/`
 
-`pldict make_splits` splits every corpus into the same train / test / validation fractions and writes one combined file per split to `splits/`.
+### 3. Split into Train / Test / Validation
+
+I made some splits for some future experiments where I could
+compare between different set of settings for dict / model.
+
 
 ```
 uv run pldict make_splits corpus/*/ --train 0.9 --test 0.05 --seed 0
 ```
 
-## Counting
+- Writes: `splits/{train,test,validation}.parquet`
+- Validation gets remaining data.
 
-`pldict make_counts` tokenizes and counts every source of every split into `counts/<split>/<source>/`. Directories already counted from the same splits and corpus with the current counts version are skipped.
+## Build the Dictionary
+
+### 1. Count Words and Bigrams
 
 ```
 uv run pldict make_counts
 ```
 
-## Building the wordlist
+- Writes: `counts/<split>/<dataset>/`
 
-`pldict combine` sums the counts of the given directories and writes `out/v<version>/main_pl.combined`, plus `main_pl.json` with their metadata. Use the train split only:
+### 2. Build the Wordlist
 
 ```
-uv run pldict combine counts/train/*/
+uv run pldict combine counts/train/*/ --output-dir out/v5-train
 ```
+
+Writes the `out/v5-train/main_pl.combined` file, plus some other auxiliary
+files like metadata or frequency data needed for other steps.
+
+### 3. Evaluate It
+
+```
+uv run pldict evaluate_dict out/v5-train/main_pl.combined counts/validation/*/
+```
+
+- Prints: top-1 and top-3 accuracy after 0, 1, 2 and 3 typed letters.
+- Reads the `.parquet` files next to `main_pl.combined`.
+
+### 4. Convert It To `.dict`
+
+```
+java -jar dicttool_aosp.jar makedict -s out/v5-train/main_pl.combined -d out/v5-train/main_pl.dict
+```
+
+## Build the Language Model
+
+### 1. Train the Tokenizer
+The choice of tokenizer is determined by FUTO. It uses `SentencePiece`
+with a vocabulary size of 15008. Hence, this is the default:
+  
+```
+uv run pldict train_tokenizer
+```
+
+Writes: `tokenizers/spm15008/`
+
+### 2. Encode the Splits
+
+In order to prepare data for the training, each document may be tokenized
+beforehand.
+```
+uv run pldict encode_splits tokenizers/spm15008
+```
+
+The data format is quite convoluted. Some data augmentation
+has already been involved.
+```python
+>>> pl.read_parquet("test.parquet").head()
+shape: (5, 3)
+┌──────────────────┬───────────────┬────────────────┐
+│ ids              ┆ keys          ┆ weights        │
+│ ---              ┆ ---           ┆ ---            │
+│ list[u16]        ┆ list[u8]      ┆ list[u8]       │
+╞══════════════════╪═══════════════╪════════════════╡
+│ [1, 174, … 176]  ┆ [22, 0, … 2]  ┆ [255, 0, … 0]  │
+│ [1, 745, … 176]  ┆ [12, 0, … 1]  ┆ [255, 0, … 0]  │
+│ [1, 1305, … 176] ┆ [13, 12, … 1] ┆ [228, 27, … 0] │
+│ [1, 1566, … 176] ┆ [25, 0, … 2]  ┆ [255, 0, … 0]  │
+│ [1, 585, … 572]  ┆ []            ┆ []             │
+└──────────────────┴───────────────┴────────────────┘
+```
+- `ids` list of tokens.
+- `keys` are character indices (a=0, z=25) for 4 most likely character per tap
+- `weights` weight for each of the 4 characters.
+For example in row 3 first character is ~89% `n` and 11% `m`.
+
+The `keys` and `weights` are being generated stochastically, i.e. we assume
+that for some key the tap happens off-centre of the key.
+This is related to how FUTO does the predictions. The embeddings are
+computed for neighbours to account for typos. Thus, the training also must reflect
+that.
+For each example the amount of known letters is randomized, empty lists
+are related to pure next-word prediction.
+
+This has some drawbacks. Namely training for many epochs does not currently
+utilize the data augmentation. Ideally each epoch of the SSL training should
+see slightly different data (i.e. different count of first letters, tap positions).
+
+
+Writes: `encoded/spm15008/`
+
+### 3. Train the Model
+
+```
+uv run pldict train_model encoded/spm15008 --output-dir models/v1 --rows 4096 --peak-lr 2e-3
+```
+May use `--shape tiny` flag to use very small model for testing whether the pipeline
+works at all (should reduce loss, etc).
+Model is currently saved at the end, because for now it was used for 1-epoch training
+only. It is quite lengthy process sadly.
+
+The model architecture follows the one shipped with FUTO.
+
+### 4. Evaluate it
+
+No `pldict` command for this yet:
+
+```
+uv run python - <<'PY'
+from pathlib import Path
+from pldict.predict.evaluate import evaluate
+from pldict.predict.predictor import ModelPredictor
+
+model = ModelPredictor(Path("models/v1/model"), Path("tokenizers/spm15008/tokenizer.model"))
+print(evaluate(model, Path("splits")))
+PY
+```
+
+- Prints: top-1, top-3 and MRR per dataset and number of typed letters
+- Not directly comparable with `evaluate_dict`: the evaluated positions differ.
+
+### 5. Export To `.gguf`
+
+Get llama.cpp and build `llama-quantize` (once):
+
+```
+git clone https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build
+cmake --build llama.cpp/build --target llama-quantize -j
+export PATH="$PWD/llama.cpp/build/bin:$PATH"
+```
+
+Export:
+
+```
+uv run pldict export_gguf models/v1 --name "Polski v1"
+```
+
+- Writes: `models/v1/pl-q6_k.gguf`
+
+## Rebuild
+
+- Skipped when up to date, `--force` rebuilds: `make_corpus`, `make_splits`, `make_counts`, `train_tokenizer`, `encode_splits`
+- Always run and overwrite: `fetch_speakleash`, `combine`, `train_model`, `export_gguf`
+
+## Develop
+
+- Test: `uv run --extra dev pytest`
+- Lint: `uv run --extra dev ruff check`
 
