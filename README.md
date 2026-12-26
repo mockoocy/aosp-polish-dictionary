@@ -54,7 +54,7 @@ forward. Essentially I'd love to have some free time to make ablations.
 
 Needed only for some steps:
 
-- `pldict combine`: Java and `dicttool_aosp.jar` (not in this repo)
+- `pldict combine`: Java and `dicttool_aosp.jar` (not in this repo, distributed e.g. there https://codeberg.org/Helium314/aosp-dictionaries)
 - training and evaluating the model: a CUDA GPU
 - `pldict export_gguf`: a llama.cpp checkout and `llama-quantize` in `PATH`.
 
