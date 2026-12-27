@@ -33,10 +33,9 @@ SEED = 0
 # Text per worker task, in characters to avoid problems arising from
 # documents being variable sized..
 _CHARS = 2**24
-_TAPS = 16_384  # taps mixed at once: x 256 points, the largest arrays here
+_TAPS = 128  # taps mixed at once: x 256 points, small enough for the CPU cache
 _WORD = re.compile(r"(?i)\b[a-ząćęłńóśźż]+(?:['-][a-ząćęłńóśźż]+)*\b")
-_SPECIAL = np.zeros(2**16, bool)  # tokens a context must not contain
-_SPECIAL[list(FUTO_IDS.values())] = True
+_SPECIAL = list(FUTO_IDS.values())  # tokens a context must not contain
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,38 +81,62 @@ def encode(
         .otherwise(pl.col("word") + " "),
         letters=pl.col("typed").str.replace_all("[^a-zA-Z]", "").str.to_lowercase(),
     )
-    heads = sp.encode(
-        texts["head"].to_list(),
-        add_bos=True,
-        return_type="numpy",
-        num_threads=threads,
-    )
-    tails = sp.encode(texts["tail"].to_list(), return_type="numpy", num_threads=threads)
     letters = texts["letters"].to_list()
     points = np.concatenate([np.zeros((0, 2)), *(taps(w, rng) for w in letters)])
     mixed = [mixes(points[i : i + _TAPS]) for i in range(0, len(points) or 1, _TAPS)]
     keys = np.concatenate([k for k, _ in mixed]).astype(np.uint8)
     weights = np.round(np.concatenate([w for _, w in mixed]) * 255).astype(np.uint8)
-    ends = np.cumsum([len(w) for w in letters])
+    per_word = 4 * np.array([len(w) for w in letters], np.int64)  # 4 per tap
 
-    out: dict[str, list] = {"ids": [], "keys": [], "weights": []}
-    for head, tail, end, n in zip(heads, tails, ends, map(len, letters), strict=True):
-        bos, context = head[:1], head[1:]
-        fits = LENGTH - 1 - len(tail)  # context tokens that fit after BOS
-        if fits < 0 or _SPECIAL[context].any():
-            continue
-        context = context[max(0, len(context) - fits) :]
-        out["ids"].append(np.concatenate([bos, context, tail]))
-        out["keys"].append(keys[end - n : end].ravel())
-        out["weights"].append(weights[end - n : end].ravel())
-    frame = pl.DataFrame(
+    examples = pl.DataFrame(
         {
-            "ids": pl.Series(out["ids"]).cast(pl.List(pl.UInt16)),
-            "keys": pl.Series(out["keys"]).cast(pl.List(pl.UInt8)),
-            "weights": pl.Series(out["weights"]).cast(pl.List(pl.UInt8)),
+            "head": _token_lists(sp, texts["head"], add_bos=True, num_threads=threads),
+            "tail": _token_lists(sp, texts["tail"], num_threads=threads),
+            "keys": _lists(keys.ravel(), per_word),
+            "weights": _lists(weights.ravel(), per_word),
         },
     )
+    bos, context = pl.col("head").list.head(1), pl.col("head").list.slice(1)
+    # context tokens that fit after BOS; cast, as list lengths are unsigned
+    fits = LENGTH - 1 - pl.col("tail").list.len().cast(pl.Int64)
+    special = context.list.eval(pl.element().is_in(_SPECIAL)).list.any()
+    frame = examples.filter(fits >= 0, ~special).select(
+        ids=pl.concat_list(bos, context.list.tail(fits), "tail"),
+        keys="keys",
+        weights="weights",
+    )
     return frame, len(rows) - len(frame)
+
+
+def _token_lists(
+    sp: spm.SentencePieceProcessor,
+    texts: pl.Series,
+    **options: object,
+) -> pl.Series:
+    """Token ids of each text, as a column of lists."""
+    ids = sp.encode(texts.to_list(), return_type="numpy", **options)
+    lengths = np.fromiter(map(len, ids), np.int64, len(ids))
+    return _lists(
+        np.concatenate([np.zeros(0, np.uint16), *ids]).astype(np.uint16),
+        lengths,
+    )
+
+
+def _lists(values: np.ndarray, lengths: np.ndarray) -> pl.Series:
+    """Split values into consecutive lists of the given lengths.
+
+    Much faster than a Series of many small arrays, which polars converts one by one.
+    Example:
+    values  = [1, 0, 3, 4]   # every row's items, back to back
+    lengths = [0, 3, 0, 1]   # how many items each row gets
+    # wanted:  [], [1, 0, 3], [], [4]
+    """
+    width = int(lengths.max(initial=1))
+    padded = np.zeros((len(lengths), width), values.dtype)
+    padded[np.arange(width) < lengths[:, None]] = values
+    return pl.select(
+        pl.lit(pl.Series(padded)).arr.to_list().list.head(pl.lit(pl.Series(lengths))),
+    ).to_series()
 
 
 def chunks(texts: Iterable[str], chars: int) -> Iterator[list[str]]:
