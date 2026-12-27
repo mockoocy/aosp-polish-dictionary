@@ -3,8 +3,9 @@
 import itertools
 import json
 import shutil
+import sys
 from compression import zstd
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
@@ -24,6 +25,7 @@ QUALITY = "HIGH"  # SpeakLeash label; other documents are dropped
 _SCHEMA = {"doc_id": pl.String, "source": pl.String, "text": pl.String}
 _BATCH_BYTES = 16 << 20  # raw JSON per worker job
 _ROW_GROUP = 10_000  # documents; later steps can read row groups in parallel
+_Pool = ProcessPoolExecutor if sys._is_gil_enabled() else ThreadPoolExecutor  # noqa: SLF001
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +89,7 @@ def make_corpus(
         deduped.mkdir()
         with (
             zstd.open(source_dir / "data.jsonl.zst") as stream,
-            ProcessPoolExecutor(max_workers) as pool,
+            _Pool(max_workers) as pool,
             tqdm(unit="doc", desc=f"{source_dir.name}: clean") as bar,
         ):
             parts = []
