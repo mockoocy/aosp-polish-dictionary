@@ -2,9 +2,8 @@
 
 import itertools
 import json
+import shutil
 import sys
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Self
@@ -21,9 +20,6 @@ from pldict.split import SPLITS
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
-
-_UNIGRAMS = {"form": pl.String, "n": pl.Int64, "n_initial": pl.Int64}
-_BIGRAMS = {"bigram": pl.String, "n": pl.Int64}
 
 
 class DataError(Exception):
@@ -65,95 +61,71 @@ class Meta:
             raise DataError(msg) from e
 
 
-@dataclass(frozen=True, slots=True)
-class PartialCounts:
-    unigram_counts: Counter
-    bigram_counts: Counter
-    initial_counts: Counter
-    n_docs: int
+def count(texts: pl.LazyFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Count the words and bigrams of the text column.
 
-
-def _count_batch(texts: list[str]) -> PartialCounts:
-    unigram_counts = Counter[str]()
-    bigram_counts = Counter[str]()
-    initial_counts = Counter[str]()
-    for text in texts:
-        for sentence in tokenizer.sentences(text):
-            for form, is_initial in tokenizer.unigrams(sentence):
-                unigram_counts[form] += 1
-                if is_initial:
-                    initial_counts[form] += 1
-            bigram_counts.update(tokenizer.bigrams(sentence))
-    return PartialCounts(
-        n_docs=len(texts),
-        unigram_counts=unigram_counts,
-        bigram_counts=bigram_counts,
-        initial_counts=initial_counts,
+    Returns:
+        Unigrams (form as written, n, n_initial: times it opens a sentence) and
+        bigrams (w1, w2 lowercased, n) of adjacent words, not across a gap.
+    """
+    tokens = tokenizer.tokens(texts)
+    sentence = pl.col("sentence")
+    unigrams = (
+        tokens.filter(pl.col("token").is_not_null())
+        .with_columns(first=(sentence != sentence.shift(1)).fill_null(value=True))
+        .group_by(form="token")
+        .agg(n=pl.len(), n_initial=pl.col("first").sum())
+        .cast({"n": pl.Int64, "n_initial": pl.Int64})
     )
+    word = pl.col("token").str.to_lowercase()
+    bigrams = (
+        tokens.select(w1=word, w2=word.shift(-1), same=sentence == sentence.shift(-1))
+        .filter("same", pl.col("w1").is_not_null(), pl.col("w2").is_not_null())
+        .group_by("w1", "w2")
+        .agg(n=pl.len().cast(pl.Int64))
+    )
+    return tuple(pl.collect_all([unigrams, bigrams]))
 
 
 def _count_in_batches(
-    batches: Iterable[list[str]],
+    batches: Iterable[pl.DataFrame],
+    counts_dir: Path,
     *,
     desc: str,
-    max_workers: int,
-) -> PartialCounts:
-    """Count batches of texts in parallel and sum the results."""
-    with (
-        ProcessPoolExecutor(max_workers=max_workers) as pool,
-        tqdm(unit="doc", desc=desc) as bar,
-    ):
-        unigram_counts = Counter[str]()
-        bigram_counts = Counter[str]()
-        initial_counts = Counter[str]()
-        n_docs = 0
-        for partial in pool.map(_count_batch, batches, buffersize=2 * max_workers):
-            unigram_counts.update(partial.unigram_counts)
-            bigram_counts.update(partial.bigram_counts)
-            initial_counts.update(partial.initial_counts)
-            n_docs += partial.n_docs
-            bar.update(partial.n_docs)
+) -> int:
+    """Count batches into unigrams.parquet and bigrams.parquet.
 
-    return PartialCounts(
-        unigram_counts=unigram_counts,
-        bigram_counts=bigram_counts,
-        initial_counts=initial_counts,
-        n_docs=n_docs,
+    Returns:
+        Number of texts.
+    """
+    parts = {"unigrams": counts_dir / "unigrams", "bigrams": counts_dir / "bigrams"}
+    for path in parts.values():
+        path.mkdir()
+    empty = pl.DataFrame(schema={"text": pl.String})  # keeps the schema if no texts
+    n_docs = 0
+    with tqdm(unit="doc", desc=desc) as bar:
+        for i, batch in enumerate(itertools.chain([empty], batches)):
+            for path, frame in zip(parts.values(), count(batch.lazy()), strict=True):
+                frame.write_parquet(path / f"{i:06}.parquet")
+            n_docs += len(batch)
+            bar.update(len(batch))
+
+    pl.scan_parquet(parts["unigrams"]).group_by("form").sum().sink_parquet(
+        counts_dir / "unigrams.parquet",
     )
-
-
-def _write_counts(counts_dir: Path, counts: PartialCounts) -> None:
-    """Write unigrams.parquet and bigrams.parquet."""
-    unigrams = counts.unigram_counts
-    pl.DataFrame(
-        {
-            "form": list(unigrams.keys()),
-            "n": list(unigrams.values()),
-            "n_initial": [counts.initial_counts[word] for word in unigrams],
-        },
-        schema=_UNIGRAMS,
-    ).write_parquet(counts_dir / "unigrams.parquet")
-
-    bigrams = counts.bigram_counts
-    (
-        pl.DataFrame(
-            {"bigram": list(bigrams.keys()), "n": list(bigrams.values())},
-            schema=_BIGRAMS,
-        )
-        .select(
-            pl.col("bigram").str.split_exact(" ", 1).struct.rename_fields(("w1", "w2")),
-            pl.col("n"),
-        )
-        .unnest("bigram")
-    ).write_parquet(counts_dir / "bigrams.parquet")
+    pl.scan_parquet(parts["bigrams"]).group_by("w1", "w2").sum().sink_parquet(
+        counts_dir / "bigrams.parquet",
+    )
+    for path in parts.values():
+        shutil.rmtree(path)
+    return n_docs
 
 
 def make_counts(
     splits_dir: Path,
     output_dir: Path,
     *,
-    max_workers: int = 6,
-    per_batch: int = 10_000,
+    per_batch: int = 5_000,
     force: bool = False,
 ) -> list[Meta]:
     """Count every source of every split into output_dir/<split>/<source>/.
@@ -165,8 +137,7 @@ def make_counts(
     Args:
         splits_dir: Written by make_splits.
         output_dir: Counts root.
-        max_workers: Max parallel workers.
-        per_batch: Documents per worker job.
+        per_batch: Documents counted at once; polars uses every core on each.
         force: Recount even if up to date.
 
     Returns:
@@ -185,22 +156,19 @@ def make_counts(
                 .select("text")
                 .collect_batches(chunk_size=per_batch)
             )
-            counts = _count_in_batches(
-                (batch["text"].to_list() for batch in texts),
-                desc=f"{split}/{corpus.dataset}",
-                max_workers=max_workers,
-            )
-            _write_counts(out, counts)
+            docs = _count_in_batches(texts, out, desc=f"{split}/{corpus.dataset}")
+            unigrams = pl.read_parquet(out / "unigrams.parquet", columns=["n"])
+            bigrams = pl.scan_parquet(out / "bigrams.parquet").select(pl.len())
             return Meta(
                 dataset=corpus.dataset,
                 split=split,
                 splits=settings,
                 corpus=corpus,
                 tokenizer_version=versions.COUNTS,
-                docs=counts.n_docs,
-                tokens=counts.unigram_counts.total(),
-                unigrams=len(counts.unigram_counts),
-                bigrams=len(counts.bigram_counts),
+                docs=docs,
+                tokens=unigrams["n"].sum(),
+                unigrams=len(unigrams),
+                bigrams=bigrams.collect().item(),
                 tools={"python": sys.version.split()[0], "pldict": version("pldict")},
             )
 

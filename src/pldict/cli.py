@@ -59,7 +59,6 @@ def _make_counts(args: argparse.Namespace) -> None:
     for meta in make_counts(
         args.splits,
         args.output_dir,
-        max_workers=args.workers,
         force=args.force,
         per_batch=args.per_batch,
     ):
@@ -145,12 +144,11 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 (one statement per op
         help="written by make_splits; writes OUTPUT_DIR/<split>/<source>/",
     )
     mc.add_argument("--output-dir", type=Path, default=Path("counts"))
-    mc.add_argument("--workers", type=int, default=os.process_cpu_count() or 1)
     mc.add_argument(
         "--per-batch",
         type=int,
-        default=10_000,
-        help="documents per worker job",
+        default=5_000,
+        help="documents counted at once",
     )
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 

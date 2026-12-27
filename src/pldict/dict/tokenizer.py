@@ -1,105 +1,53 @@
-"""Minimal tokenizer: segmentation only."""
+"""Minimal tokenizer: segmentation only, as polars expressions."""
 
-import itertools
-import re
-import unicodedata
-from typing import TYPE_CHECKING
+import polars as pl
 
-import regex
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-_FOLD = str.maketrans(
-    {
-        # hyphen look-alikes (dashes are left alone)
-        "‐": "-",  # noqa: RUF001
-        "‑": "-",  # noqa: RUF001
-        # apostrophe look-alikes
-        "’": "'",  # noqa: RUF001
-        "‘": "'",  # noqa: RUF001
-        "ʼ": "'",  # noqa: RUF001
-    },
-)
-_GAP = re.compile(r"@|://|^www\.", re.IGNORECASE)
-_ENDS_SENTENCE = re.compile(r"[.!?…]+[\"'”»)\]]*$")
-_TOKEN = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
-_EMOJI = regex.compile(r"[\p{Extended_Pictographic}\p{Regional_Indicator}]+")
-
-type Token = str | None  # None = gap
-type Sentence = tuple[Token, ...]
+# hyphen look-alikes (dashes are left alone), apostrophe look-alikes
+_FOLD = {"‐": "-", "‑": "-", "’": "'", "‘": "'", "ʼ": "'"}  # noqa: RUF001
+_EMOJI = r"[\p{Extended_Pictographic}\p{Regional_Indicator}]+"
+_GAP = r"(?i)@|://|^www\."
+_ENDS_SENTENCE = r"[.!?…]+[\"'”»)\]]*$"
+_WORD = r"[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*"
 
 
-def _trim(tokens: list[Token]) -> Sentence | None:
-    """Drop gaps at both edges of a sentence.
+def tokens(texts: pl.LazyFrame) -> pl.LazyFrame:
+    """Split the text column into tokens, one row each, in order.
+
+    Whitespace-separated chunks are split into words; a chunk that looks like
+    a URL or an e-mail becomes a gap. A line break, a chunk ending in . ! ? …
+    or an emoji ends a sentence.
 
     Args:
-        tokens: Tokens of one sentence. Modified in place.
+        texts: Has a text column of raw documents.
 
     Returns:
-        The remaining tokens, or None if nothing is left.
+        sentence: its number, the same for tokens of one sentence;
+        token: as written, null for a gap. Gaps may be at sentence edges.
     """
-    while tokens and tokens[0] is None:
-        tokens.pop(0)
-    while tokens and tokens[-1] is None:
-        tokens.pop()
-    return tuple(tokens) if tokens else None
-
-
-def sentences(text: str) -> Iterator[Sentence]:
-    """Split text into sentences of tokens.
-
-    Along breaking text into sentences, some words are being ignored.
-    These include, e.g. URLs (then a "gap" is yielded).
-    Emoji end a sentence like ".".
-
-    Args:
-        text: Raw text of one document.
-
-    Yields:
-        Sentences with gaps trimmed from the edges. Empty sentences are skipped.
-    """
-    text = unicodedata.normalize("NFC", text).translate(_FOLD)
-    text = _EMOJI.sub(" . ", text)
-    for line in text.splitlines():
-        current: list[Token] = []
-        for chunk in line.split():
-            if _GAP.search(chunk):
-                current.append(None)
-            else:
-                current.extend(_TOKEN.findall(chunk))
-            if _ENDS_SENTENCE.search(chunk):
-                if (s := _trim(current)) is not None:
-                    yield s
-                current = []
-        if (s := _trim(current)) is not None:
-            yield s
-
-
-def unigrams(sentence: Sentence) -> Iterator[tuple[str, bool]]:
-    """List every token with whether it opens its sentence.
-
-    Args:
-        sents: Sentences from `sentences`.
-
-    Yields:
-        `(form, is_first)` for every non-gap token: the form as written and
-        whether it is the first token of its sentence.
-    """
-    for i, form in enumerate(sentence):
-        if form is not None:
-            yield form, i == 0
-
-
-def bigrams(sentence: Sentence) -> Iterator[str]:
-    """Pair adjacent tokens within a sentence.
-
-    Args:
-        sents: Sentences from `sentences`.
-
-    Yields:
-        bigram 'w1 w2' for every pair of adjacent non-gap tokens.
-    """
-    for a, b in itertools.pairwise(sentence):
-        if a is not None and b is not None:
-            yield f"{a.lower()} {b.lower()}"
+    lines = (
+        pl.col("text")
+        .str.normalize("NFC")
+        .str.replace_many(list(_FOLD), list(_FOLD.values()))
+        .str.replace_all(_EMOJI, " . ")
+        .str.split("\n")
+    )
+    after_end = pl.col("ends").shift(1, fill_value=False)
+    new_line = pl.col("line") != pl.col("line").shift(1, fill_value=0)
+    gap = pl.lit([None], dtype=pl.List(pl.String))
+    return (
+        texts.select(text=lines)
+        .explode("text")
+        .with_row_index("line")
+        .select("line", chunk=pl.col("text").str.extract_all(r"\S+"))
+        .filter(pl.col("chunk").list.len() > 0)
+        .explode("chunk")
+        .with_columns(ends=pl.col("chunk").str.contains(_ENDS_SENTENCE))
+        .select(
+            sentence=(after_end | new_line).cum_sum(),
+            token=pl.when(pl.col("chunk").str.contains(_GAP))
+            .then(gap)
+            .otherwise(pl.col("chunk").str.extract_all(_WORD)),
+        )
+        .filter(pl.col("token").list.len() > 0)
+        .explode("token")
+    )
