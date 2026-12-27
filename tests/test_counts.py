@@ -39,7 +39,7 @@ def test_make_counts(tmp_path: Path) -> None:
         },
     )
 
-    metas = make_counts(splits, out, max_workers=1, per_batch=1)
+    metas = make_counts(splits, out, per_batch=1)
 
     assert {(m.split, m.dataset, m.docs) for m in metas} == {
         ("train", "forum", 2),
@@ -63,5 +63,5 @@ def test_make_counts(tmp_path: Path) -> None:
     assert empty.schema == {"form": pl.String, "n": pl.Int64, "n_initial": pl.Int64}
 
     written = (forum / "meta.json").stat().st_mtime_ns
-    assert make_counts(splits, out, max_workers=1) == metas  # up to date: skipped
+    assert make_counts(splits, out) == metas  # up to date: skipped
     assert (forum / "meta.json").stat().st_mtime_ns == written
