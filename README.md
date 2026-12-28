@@ -102,6 +102,27 @@ uv run pldict make_counts
 
 - Writes: `counts/<split>/<dataset>/`
 
+### 1a. Build Diacritic Correction Tables (Optional)
+
+```
+uv run pldict make_diacritics counts/train sgjp-20261115.tab
+```
+
+The file containing the correct word forms can be found there:
+https://download.sgjp.pl/morfeusz/20261115/sgjp-20261115.tab.gz
+
+- Writes: `diacritics/`
+
+### 1b. Restore Polish Diacritics and Recount
+
+```
+uv run pldict correct_splits splits diacritics
+uv run pldict make_counts splits-corrected --output-dir counts-corrected
+```
+
+- Writes: `splits-corrected/` and `counts-corrected/`
+- Use `counts-corrected/train/*/` in the next step.
+
 ### 2. Build the Wordlist
 
 ```

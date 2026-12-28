@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pldict import versions
 from pldict.corpus import make_corpus
+from pldict.correct import correct_splits
+from pldict.diacritics import make_diacritics
 from pldict.dict.combine import make_combined
 from pldict.dict.counts import make_counts
 from pldict.dict.evaluate import evaluate_dictionary
@@ -152,6 +154,18 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 (one statement per op
     )
     mc.add_argument("--force", action="store_true", help="recount even if up to date")
 
+    dia = sub.add_parser("make_diacritics", help="build SGJP correction tables")
+    dia.add_argument("counts", type=Path, help="counts/train or one dataset in it")
+    dia.add_argument("sgjp", type=Path, help="SGJP inflection table (.tab)")
+    dia.add_argument("--output-dir", type=Path, default=Path("diacritics"))
+    dia.add_argument("--force", action="store_true", help="rebuild if up to date")
+
+    fix = sub.add_parser("correct_splits", help="restore Polish diacritics in splits")
+    fix.add_argument("splits", type=Path, nargs="?", default=Path("splits"))
+    fix.add_argument("diacritics", type=Path, nargs="?", default=Path("diacritics"))
+    fix.add_argument("--output-dir", type=Path, default=Path("splits-corrected"))
+    fix.add_argument("--force", action="store_true", help="rebuild if up to date")
+
     tok = sub.add_parser("train_tokenizer", help="train the keyboard model's tokenizer")
     tok.add_argument("splits", type=Path, nargs="?", default=Path("splits"))
     tok.add_argument("--vocab-size", type=int, default=15008, help="FUTO English's")
@@ -199,7 +213,7 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915 (one statement per op
     return parser
 
 
-def main() -> int:  # noqa: C901 (one flat case per command)
+def main() -> int:  # noqa: C901, PLR0912 (one flat case per command)
     """Invoke the tool.
 
     Returns:
@@ -218,6 +232,20 @@ def main() -> int:  # noqa: C901 (one flat case per command)
             _make_splits(args)
         case "make_counts":
             _make_counts(args)
+        case "make_diacritics":
+            meta = make_diacritics(
+                args.counts, args.sgjp, args.output_dir, force=args.force,
+            )
+            print(
+                f"{args.output_dir}: {meta.unique} unique corrections, "
+                f"{meta.ambiguous} ambiguous spellings, "
+                f"{meta.exceptions:,} exceptions from {meta.triplets:,} triplets",
+            )
+        case "correct_splits":
+            meta = correct_splits(
+                args.splits, args.diacritics, args.output_dir, force=args.force,
+            )
+            print(f"{args.output_dir}: {sum(meta.docs.values()):,} documents")
         case "train_tokenizer":
             _train_tokenizer(args)
         case "encode_splits":

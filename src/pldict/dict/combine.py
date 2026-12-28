@@ -107,7 +107,7 @@ def _combine_counts(
     min_unigram_count: int = 5,
     min_unigram_f: int = 28,
     min_bigram_count: int = 5,
-    max_bigrams_per_word: int = 3,
+    max_bigrams_per_word: int = 10,
 ) -> pl.DataFrame:
     unigram_files = [count_dir / "unigrams.parquet" for count_dir in counts_dirs]
     bigram_files = [count_dir / "bigrams.parquet" for count_dir in counts_dirs]

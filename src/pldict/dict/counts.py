@@ -32,7 +32,7 @@ class Meta:
 
     dataset: str
     split: str
-    splits: dict[str, float]  # split_version, train, test, seed of splits/meta.json
+    splits: dict[str, float | str]  # split settings and optional correction fingerprint
     corpus: CorpusMeta  # meta.json of the dataset's corpus
     tokenizer_version: int  # versions.COUNTS
     docs: int
@@ -145,6 +145,8 @@ def make_counts(
     """
     split_meta = json.loads((splits_dir / "meta.json").read_text())
     settings = {k: split_meta[k] for k in ("split_version", "train", "test", "seed")}
+    if "correction" in split_meta:
+        settings["correction"] = split_meta["correction"]
     corpora = [CorpusMeta(**c) for c in split_meta["corpora"]]
     metas = []
     for split, corpus in itertools.product(SPLITS, corpora):

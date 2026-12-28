@@ -1,6 +1,12 @@
 """Minimal tokenizer: segmentation only, as polars expressions."""
 
+from typing import TYPE_CHECKING
+
 import polars as pl
+import regex
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # hyphen look-alikes (dashes are left alone), apostrophe look-alikes
 _FOLD = {"‐": "-", "‑": "-", "’": "'", "‘": "'", "ʼ": "'"}  # noqa: RUF001
@@ -8,6 +14,24 @@ _EMOJI = r"[\p{Extended_Pictographic}\p{Regional_Indicator}]+"
 _GAP = r"(?i)@|://|^www\."
 _ENDS_SENTENCE = r"[.!?…]+[\"'”»)\]]*$"
 _WORD = r"[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*"
+
+# Offset-preserving counterpart of tokens() for editing original text.
+# Emit a gap for URLs, email and sentence boundaries. Include combining marks
+# in a word so decomposed accents stay attached to their original letters.
+_EDIT_WORD = _WORD.replace(r"\p{L}", r"\p{L}\p{M}")
+_EDIT_TOKEN = regex.compile(
+    r"(?<!\S)(?:(?i:www\.)|\S*(?:@|://))\S*"
+    r"|\n|" + _ENDS_SENTENCE.removesuffix("$") + r"(?=\s|$)"
+    rf"|(?P<word>{_EDIT_WORD})",
+)
+_EMOJI_CHAR = regex.compile(_EMOJI.removesuffix("+"))
+_TRANSLATION = str.maketrans(_FOLD)
+
+
+def edit_tokens(text: str) -> Iterator[regex.Match]:
+    """Yield matches whose offsets refer to text. Only word matches are editable."""
+    shadow = _EMOJI_CHAR.sub("\n", text.translate(_TRANSLATION))
+    return _EDIT_TOKEN.finditer(shadow)
 
 
 def tokens(texts: pl.LazyFrame) -> pl.LazyFrame:
