@@ -1,8 +1,24 @@
 # pldict
 
-**Hugging Face**
+## Using the Artifacts
+
+**Hugging Face** downloads:
 - [Polish dictionary (.dict)](https://huggingface.co/datasets/Mockini/pldict)
 - [FUTO language model (.gguf)](https://huggingface.co/Mockini/pldict-lm)
+
+These can be then added from FUTO keyboard settings:
+`Languages & Models -> polski (Polska) -> Dictionary / Transformer Model`
+And select the `.dict` or the `.gguf` file accordingly.
+
+You may tune the Transformer LM strength under
+`Text Prediction -> Advanced Parameters`.
+That's because the LM has problems with recognising diacritics.
+I have trained it before correcting the words to include them, and FUTO keyboard
+currently strips them from the input anyway. I don't currently plan on retraining the model
+until [the new prediction system](https://github.com/futo-org/android-keyboard/issues/1212#issuecomment-6894477285) drops.
+
+
+## About the Project
 
 This is a project used to create .dict files for AOSP keyboards such as
 the [FUTO Keyboard](https://github.com/futo-org/android-keyboard) or
