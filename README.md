@@ -1,5 +1,9 @@
 # pldict
 
+**Hugging Face**
+- [Polish dictionary (.dict)](https://huggingface.co/datasets/Mockini/pldict)
+- [FUTO language model (.gguf)](https://huggingface.co/Mockini/pldict-lm)
+
 This is a project used to create .dict files for AOSP keyboards such as
 the [FUTO Keyboard](https://github.com/futo-org/android-keyboard) or
 [HeliBoard](https://github.com/HeliBorg/HeliBoard).
@@ -13,34 +17,29 @@ the ready corpora don't seem to contain various phrases used in spoken
 Polish, that can be found in mine:
 
 ```plaintext
- word=odjaniepawla,f=29
- word=XDD,f=83
- word=XDDD,f=78
- word=XDDDD,f=69
- word=XDDDDD,f=61
- word=XDDDDDD,f=55
- word=XDDDDDDD,f=61
- word=XDDDDDDDD,f=51
- word=XDDDDDDDDD,f=47
- word=XDDDDDDDDDD,f=48
- word=XDDDDDDDDDDD,f=47
- word=XDDDDDDDDDDDD,f=42
- word=XDDDDDDDDDDDDD,f=38
- word=XDDDDDDDDDDDDDD,f=40
- word=XDDDDDDDDDDDDDDD,f=39
- word=XDDDDDDDDDDDDDDDD,f=36
- word=XDDDDDDDDDDDDDDDDD,f=34
- word=XDDDDDDDDDDDDDDDDDD,f=33
- word=XDDDDDDDDDDDDDDDDDDD,f=32
- word=XDDDDDDDDDDDDDDDDDDDD,f=33
- word=XDDDDDDDDDDDDDDDDDDDDDD,f=30
+ word=odjaniepawla,f=34
+ word=xDD,f=92
+ word=xDDD,f=81
+ word=xDDDD,f=66
+ word=xDDDDD,f=56
+ word=xDDDDDD,f=52
+ word=xDDDDDDD,f=46
+ word=xDDDDDDDD,f=42
+ word=xDDDDDDDDD,f=40
+ word=xDDDDDDDDDD,f=36
+ word=xDDDDDDDDDDD,f=39
+ word=xDDDDDDDDDDDD,f=29
+ word=xDDDDDDDDDDDDD,f=32
+ word=xDDDDDDDDDDDDDDDD,f=31
+ word=Śpiulkolot,f=29
+ word=slay,f=39
 ```
 
-The outputs of the whole chain are two files:
-- a Polish dictionary (`.dict`), available at [Mockini/pldict](https://huggingface.co/datasets/Mockini/pldict),
-- a Polish language model for FUTO Keyboard (`.gguf`), available at [Mockini/pldict-lm](https://huggingface.co/Mockini/pldict-lm).
-
-The former is built from around 1.3 billion words, with rather minimal pruning.
+The dictionary is built from around 1.3 billion words, with rather minimal pruning.
+There is one correction step involving restoring diacritics in the word, by
+seeking candidates from a dictionary reference.
+This is not alleviated in the Language Model though, as FUTO strips
+them from the transformer's input.
 This is also worth noting that mine does differentiate between capital
 and non-capital letters, albeit I am not sure if that would be the way to go
 forward. Essentially I'd love to have some free time to make ablations.
@@ -108,8 +107,7 @@ uv run pldict make_counts
 uv run pldict make_diacritics counts/train sgjp-20261115.tab
 ```
 
-The file containing the correct word forms can be found there:
-https://download.sgjp.pl/morfeusz/20261115/sgjp-20261115.tab.gz
+Download and unpack the [SGJP inflection table](https://download.sgjp.pl/morfeusz/20261115/sgjp-20261115.tab.gz) before running this command.
 
 - Writes: `diacritics/`
 
